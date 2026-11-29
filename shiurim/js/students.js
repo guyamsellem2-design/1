@@ -13,6 +13,7 @@ export function renderStudents(app, root) {
     <div class="row-actions" style="margin:0 0 6px">
       <button class="btn primary" data-add>+ תלמיד</button>
       <button class="btn" data-bulk>הוספה מהירה של כמה</button>
+      <button class="btn" data-sharelist>📋 רשימה לשליחה</button>
     </div>
     <div data-groups></div>
   </div>`);
@@ -50,6 +51,7 @@ export function renderStudents(app, root) {
   }
   wrap.querySelector('[data-add]').addEventListener('click', () => editStudent(app, null));
   wrap.querySelector('[data-bulk]').addEventListener('click', () => bulkAdd(app));
+  wrap.querySelector('[data-sharelist]').addEventListener('click', () => shareList(app));
   if (app.params.bulk) { app.params.bulk = false; setTimeout(() => bulkAdd(app), 30); }
 }
 
@@ -356,3 +358,73 @@ function bulkAdd(app) {
 }
 
 export { fmtDate };
+
+// A list of one day's students (name, class, time, phone) as text for WhatsApp: e.g. so students can call
+// each other to swap a lesson once. The text can be edited before sending.
+const fmtPhone = (p) => {
+  const d = String(p || '').replace(/\D/g, '');
+  return d.length === 10 ? `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}` : String(p || '').trim();
+};
+
+function shareList(app) {
+  const s = app.state;
+  const today = todayISO();
+  const students = M.activeStudents(s, today).map((st) => ({ st, v: M.currentSlot(st, today) })).filter((x) => x.v);
+  const days = [...new Set(students.map((x) => Number(x.v.day)))].sort();
+  if (!days.length) { toast('אין תלמידים עם יום קבוע'); return; }
+  const opt = {
+    day: days.includes(new Date().getDay()) ? new Date().getDay() : days[0],
+    frame: s.frames.some((f) => f.id === 'yeshiva') ? 'yeshiva' : '',
+    grade: true, time: true, phone: true, swap: true,
+  };
+  const body = el(`<div>
+    <div class="field"><span>יום</span><div class="seg" data-o="day">${days.map((d) => `<button type="button" data-v="${d}">${e(DAY_NAMES[d])}</button>`).join('')}</div></div>
+    <div class="field"><span>מסגרת</span><div class="seg" data-o="frame"><button type="button" data-v="">כולן</button>${s.frames.map((f) => `<button type="button" data-v="${e(f.id)}">${e(f.name)}</button>`).join('')}</div></div>
+    <div class="field"><span>מה לכלול</span><div style="display:flex;flex-wrap:wrap;gap:6px 14px">
+      <label><input type="checkbox" data-c="grade" checked> כיתה</label>
+      <label><input type="checkbox" data-c="time" checked> שעה</label>
+      <label><input type="checkbox" data-c="phone" checked> טלפון</label>
+      <label><input type="checkbox" data-c="swap" checked> שורה על החלפת שעות</label></div></div>
+    <label class="field"><span>הטקסט (אפשר לערוך לפני השליחה)</span><textarea class="input" data-text rows="10" dir="rtl"></textarea></label>
+    <p class="hint" data-count style="margin:-6px 2px 0"></p>
+  </div>`);
+  const $ = (q) => body.querySelector(q);
+  const build = () => {
+    body.querySelectorAll('[data-o] button').forEach((b) => b.setAttribute('aria-pressed', String(opt[b.parentElement.dataset.o]) === b.dataset.v));
+    const rows = students
+      .filter((x) => Number(x.v.day) === opt.day && (!opt.frame || (x.st.frame || 'yeshiva') === opt.frame))
+      .sort((a, b) => toMin(a.v.time) - toMin(b.v.time));
+    const frameName = opt.frame ? s.frames.find((f) => f.id === opt.frame)?.name : '';
+    const lines = rows.map(({ st, v }) => [
+      `${st.name}${opt.grade && st.grade ? ` (${st.grade})` : ''}`,
+      opt.time ? v.time : '',
+      opt.phone ? fmtPhone(st.phone) : '',
+    ].filter(Boolean).join(' – '));
+    const title = `*שיעורי ${s.teacher.subject || 'נגינה'} – יום ${DAY_NAMES[opt.day]}${frameName ? ` · ${frameName}` : ''}* 🎸`;
+    const swap = opt.swap ? '\n\nרוצים להחליף שעה חד-פעמית? מתקשרים למישהו מהרשימה, מסכמים ביניכם, ומעדכנים אותי 🙏' : '';
+    $('[data-text]').value = `${title}\n\n${lines.join('\n')}${swap}`;
+    $('[data-count]').textContent = rows.length ? `${rows.length} תלמידים` : 'אין תלמידים ביום הזה במסגרת הזו';
+  };
+  body.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-o] button');
+    if (!b) return;
+    const k = b.parentElement.dataset.o;
+    opt[k] = k === 'day' ? Number(b.dataset.v) : b.dataset.v;
+    build();
+  });
+  body.addEventListener('change', (ev) => {
+    const k = ev.target.dataset.c;
+    if (k) { opt[k] = ev.target.checked; build(); }
+  });
+  build();
+  const text = () => $('[data-text]').value;
+  const actions = [
+    { label: '💬 וואטסאפ', cls: 'primary', grow: true, onClick: () => { window.open(`https://wa.me/?text=${encodeURIComponent(text())}`, '_blank', 'noopener'); } },
+    { label: 'העתק', cls: '', onClick: async () => {
+      try { await navigator.clipboard.writeText(text()); toast('הועתק ✓ אפשר להדביק בוואטסאפ'); } catch { $('[data-text]').select(); toast('סמנו והעתיקו את הטקסט'); }
+    } },
+  ];
+  if (navigator.share) actions.push({ label: 'שיתוף…', cls: '', onClick: () => navigator.share({ text: text() }).catch(() => {}) });
+  actions.push({ label: 'סגור', cls: 'ghost' });
+  openSheet({ title: '📋 רשימה לשליחה', body, actions });
+}
