@@ -39,10 +39,10 @@ export function renderStudents(app, root) {
         ul.appendChild(el(`<li class="day-sep"><span class="grow">${d == null ? 'בלי יום קבוע' : `יום ${e(DAY_NAMES[d])}`}</span><span class="hint">${perDay.get(d)}</span></li>`));
         lastDay = d;
       }
-      const li = el(`<li class="tap"><span class="grow"><b>${e(st.name)}</b>${st.grade ? ` <span class="tag">${e(st.grade)}</span>` : ''}${st.aliases?.length ? ` <span class="hint">(${e(st.aliases.join(', '))})</span>` : ''}</span>
+      const li = el(`<li class="tap st-row"><span class="grow"><b>${e(st.name)}</b>${st.grade ? ` <span class="tag">${e(st.grade)}</span>` : ''}${st.aliases?.length ? ` <span class="hint">(${e(st.aliases.join(', '))})</span>` : ''}</span>
         <span class="muted" style="font-size:14px">${v ? `${e(DAY_NAMES[v.day])} ${e(v.time)} · ${e(lenLabel(v.len))}` : 'בלי שעה קבועה'}</span>
         ${owed.has(st.id) ? `<span class="tag pay-tag" title="עוד לא שולם">₪ ${e(owedLabel(owed.get(st.id)))}</span>` : ''}
-        <span class="calls">${callLinks(st, { short: true })}</span><span>‹</span></li>`);
+        <span class="calls">${callLinks(st, { short: true })}</span><span class="chev">‹</span></li>`);
       li.addEventListener('click', (ev) => { if (!ev.target.closest('a.call')) editStudent(app, st); });
       ul.appendChild(li);
     }
@@ -92,6 +92,8 @@ export function editStudent(app, student, opts = {}) {
     phone: student?.phone || '',
     parentPhone: student?.parentPhone || '',
     parentName: student?.parentName || '',
+    parentPhone2: student?.parentPhone2 || '',
+    parentName2: student?.parentName2 || '',
     grade: student?.grade || '',
     noSlot: student ? !v : !!opts.oneTimeOption,
     price: student?.price || '',
@@ -100,11 +102,16 @@ export function editStudent(app, student, opts = {}) {
   const allDays = [0, 1, 2, 3, 4, 5].filter((d) => !days.includes(d));
   const body = el(`<div>
     <label class="field"><span>שם</span><input class="input" name="name" value="${e(f.name)}" autocomplete="off"></label>
+    ${phoneField('phone', 'טלפון התלמיד', f.phone)}
     <div class="two">
-      ${phoneField('phone', 'טלפון התלמיד', f.phone)}
-      ${phoneField('parentPhone', 'טלפון הורים', f.parentPhone)}
+      <label class="field"><span>שם הורה (לא חובה)</span><input class="input" name="parentName" value="${e(f.parentName)}" placeholder="למשל: רונית (אמא)" autocomplete="off"></label>
+      ${phoneField('parentPhone', 'טלפון הורה', f.parentPhone)}
     </div>
-    <label class="field"><span>שם ההורה (לא חובה)</span><input class="input" name="parentName" value="${e(f.parentName)}" placeholder="למשל: רונית (אמא)" autocomplete="off"></label>
+    <div class="two" data-parent2 ${f.parentPhone2 || f.parentName2 ? '' : 'hidden'}>
+      <label class="field"><span>שם הורה נוסף</span><input class="input" name="parentName2" value="${e(f.parentName2)}" placeholder="למשל: דני (אבא)" autocomplete="off"></label>
+      ${phoneField('parentPhone2', 'טלפון הורה נוסף', f.parentPhone2)}
+    </div>
+    <button type="button" class="btn small ghost" data-addparent ${f.parentPhone2 || f.parentName2 ? 'hidden' : ''} style="margin:-4px 0 12px">+ הורה נוסף</button>
     <label class="field"><span>כיתה</span><input class="input" name="grade" value="${e(f.grade)}" placeholder="למשל: י׳2" autocomplete="off"></label>
     <label class="field"><span>כינויים (איך שאני כותב אותו לפעמים, מופרד בפסיקים)</span><input class="input" name="aliases" value="${e(f.aliases)}" placeholder="למשל: בני, בנימין כ."></label>
     <div class="field"><span>מסגרת</span><div class="seg" data-frame>${s.frames.map((fr) => `<button type="button" data-v="${e(fr.id)}" aria-pressed="${f.frame === fr.id}">${e(fr.name)}</button>`).join('')}</div></div>
@@ -128,6 +135,11 @@ export function editStudent(app, student, opts = {}) {
     a.hidden = !href;
     if (href) a.href = href;
   }));
+  $('[data-addparent]').addEventListener('click', (ev) => {
+    $('[data-parent2]').hidden = false;
+    ev.currentTarget.hidden = true;
+    $('[name=parentName2]').focus();
+  });
   const press = (group, val) => body.querySelectorAll(`[data-${group}] button`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v) === String(val)));
   const slotChanged = () => !isNew && v && (Number(f.day) !== Number(v.day) || f.time !== v.time || Number(f.len) !== Number(v.len));
   const check = () => {
@@ -171,6 +183,8 @@ export function editStudent(app, student, opts = {}) {
       const phone = $('[name=phone]').value.trim();
       const parentPhone = $('[name=parentPhone]').value.trim();
       const parentName = $('[name=parentName]').value.trim();
+      const parentPhone2 = $('[name=parentPhone2]').value.trim();
+      const parentName2 = $('[name=parentName2]').value.trim();
       const grade = $('[name=grade]').value.trim();
       const price = Number($('[name=price]').value) > 0 ? Number($('[name=price]').value) : null;
       const dupe = s.students.find((x) => x !== student && !x.deleted && norm(x.name) === norm(name));
@@ -179,9 +193,11 @@ export function editStudent(app, student, opts = {}) {
       if (isNew) {
         st = M.addStudent(s, { name, aliases, frame: f.frame, notes, phone, parentPhone, grade, day: f.noSlot ? null : f.day, time: f.time, len: f.len, from: opts.from && opts.from < defaultFrom(s) ? opts.from : defaultFrom(s) });
         if (parentName) st.parentName = parentName;
+        if (parentPhone2) st.parentPhone2 = parentPhone2;
+        if (parentName2) st.parentName2 = parentName2;
         if (price) st.price = price;
       } else {
-        Object.assign(st, { name, aliases, frame: f.frame, notes, phone, parentPhone, parentName, grade, price });
+        Object.assign(st, { name, aliases, frame: f.frame, notes, phone, parentPhone, parentName, parentPhone2, parentName2, grade, price });
         if (slotChanged() || (!v && !f.noSlot)) M.setSlot(st, { day: f.day, time: f.time, len: f.len }, $('[name=from]')?.value || today);
       }
       app.save();

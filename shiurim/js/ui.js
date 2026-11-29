@@ -86,9 +86,14 @@ export function callLinks(st, { cls = 'btn small call', short = false } = {}) {
   const parents = telHref(st.parentPhone);
   if (me) out.push(`<a class="${cls}" href="${e(me)}" aria-label="להתקשר ל${e(st.name)}" title="${e(st.phone)}">📞${short ? '' : ' להתקשר'}</a>`);
   // With the parent's name: "📞 רונית" (on short buttons, the first word only, so the row stays narrow).
-  const pn = (st.parentName || '').trim();
-  const pLabel = pn ? (short ? pn.split(/\s+/)[0] : pn) : 'הורים';
-  if (parents) out.push(`<a class="${cls}" href="${e(parents)}" aria-label="להתקשר ל${pn ? e(pn) : `הורים של ${e(st.name)}`}" title="${e(pn ? `${pn} · ${st.parentPhone}` : st.parentPhone)}">📞 ${e(pLabel)}</a>`);
+  const parentLink = (href, phone, name, fallback) => {
+    if (!href) return;
+    const pn = (name || '').trim();
+    const label = pn ? (short ? pn.split(/\s+/)[0] : pn) : fallback;
+    out.push(`<a class="${cls}" href="${e(href)}" aria-label="להתקשר ל${pn ? e(pn) : `${fallback} של ${e(st.name)}`}" title="${e(pn ? `${pn} · ${phone}` : phone)}">📞 ${e(label)}</a>`);
+  };
+  parentLink(parents, st.parentPhone, st.parentName, 'הורים');
+  parentLink(telHref(st.parentPhone2), st.parentPhone2, st.parentName2, 'הורה נוסף');
   return out.join('');
 }
 
