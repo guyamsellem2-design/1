@@ -366,13 +366,6 @@ const fmtPhone = (p) => {
   return d.length === 10 ? `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}` : String(p || '').trim();
 };
 
-function toB64Url(str) {
-  const bytes = new TextEncoder().encode(str);
-  let bin = '';
-  for (const b of bytes) bin += String.fromCharCode(b);
-  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
 function shareList(app) {
   const s = app.state;
   const today = todayISO();
@@ -382,17 +375,15 @@ function shareList(app) {
   const opt = {
     day: days.includes(new Date().getDay()) ? new Date().getDay() : days[0],
     frame: s.frames.some((f) => f.id === 'yeshiva') ? 'yeshiva' : '',
-    grade: true, time: true, phone: true, swap: true, how: 'link',
+    grade: true, time: true, phone: true, swap: true,
   };
   const body = el(`<div>
-    <div class="field"><span>איך לשלוח</span><div class="seg" data-o="how">
-      <button type="button" data-v="link">קישור לדף עם כפתורי חיוג</button><button type="button" data-v="text">טקסט</button></div></div>
     <div class="field"><span>יום</span><div class="seg" data-o="day">${days.map((d) => `<button type="button" data-v="${d}">${e(DAY_NAMES[d])}</button>`).join('')}</div></div>
     <div class="field"><span>מסגרת</span><div class="seg" data-o="frame"><button type="button" data-v="">כולן</button>${s.frames.map((f) => `<button type="button" data-v="${e(f.id)}">${e(f.name)}</button>`).join('')}</div></div>
     <div class="field"><span>מה לכלול</span><div style="display:flex;flex-wrap:wrap;gap:6px 14px">
       <label><input type="checkbox" data-c="grade" checked> כיתה</label>
       <label><input type="checkbox" data-c="time" checked> שעה</label>
-      <label data-phonewrap><input type="checkbox" data-c="phone" checked> טלפון</label>
+      <label><input type="checkbox" data-c="phone" checked> טלפון</label>
       <label><input type="checkbox" data-c="swap" checked> שורה על החלפת שעות</label></div></div>
     <label class="field"><span>הטקסט (אפשר לערוך לפני השליחה)</span><textarea class="input" data-text rows="10" dir="rtl"></textarea></label>
     <p class="hint" data-count style="margin:-6px 2px 0"></p>
@@ -409,20 +400,9 @@ function shareList(app) {
       opt.time ? v.time : '',
       opt.phone ? fmtPhone(st.phone) : '',
     ].filter(Boolean).join(' – '));
-    const plainTitle = `שיעורי ${s.teacher.subject || 'נגינה'} – יום ${DAY_NAMES[opt.day]}${frameName ? ` · ${frameName}` : ''}`;
-    const swapLine = 'רוצים להחליף שעה חד-פעמית? מתקשרים למישהו מהרשימה, מסכמים ביניכם, ומעדכנים אותי 🙏';
-    $('[data-phonewrap]').hidden = opt.how === 'link'; // the link page is all about calling
-    $('[data-c=phone]').checked = opt.phone;
-    if (opt.how === 'link') {
-      // The list travels inside the link (after #): the page shows it with a call button per student,
-      // and nothing is stored on any server.
-      const data = { t: plainTitle, r: rows.map(({ st, v }) => [st.name, opt.grade ? st.grade || '' : '', opt.time ? v.time : '', fmtPhone(st.phone)]) };
-      if (opt.swap) data.n = swapLine;
-      const url = `${new URL('list.html', location.href).href.split('#')[0]}#${toB64Url(JSON.stringify(data))}`;
-      $('[data-text]').value = `*${plainTitle}* 🎸\nבקישור יש את כל התלמידים, ולחיצה על תלמיד מתקשרת אליו:\n${url}`;
-    } else {
-      $('[data-text]').value = `*${plainTitle}* 🎸\n\n${lines.join('\n')}${opt.swap ? `\n\n${swapLine}` : ''}`;
-    }
+    const title = `*שיעורי ${s.teacher.subject || 'נגינה'} – יום ${DAY_NAMES[opt.day]}${frameName ? ` · ${frameName}` : ''}* 🎸`;
+    const swap = opt.swap ? '\n\nרוצים להחליף שעה חד-פעמית? מתקשרים למישהו מהרשימה, מסכמים ביניכם, ומעדכנים אותי 🙏' : '';
+    $('[data-text]').value = `${title}\n\n${lines.join('\n')}${swap}`;
     $('[data-count]').textContent = rows.length ? `${rows.length} תלמידים` : 'אין תלמידים ביום הזה במסגרת הזו';
   };
   body.addEventListener('click', (ev) => {
@@ -430,7 +410,6 @@ function shareList(app) {
     if (!b) return;
     const k = b.parentElement.dataset.o;
     opt[k] = k === 'day' ? Number(b.dataset.v) : b.dataset.v;
-    if (k === 'how' && b.dataset.v === 'link') opt.phone = true;
     build();
   });
   body.addEventListener('change', (ev) => {
