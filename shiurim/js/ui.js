@@ -85,7 +85,10 @@ export function callLinks(st, { cls = 'btn small call', short = false } = {}) {
   const me = telHref(st.phone);
   const parents = telHref(st.parentPhone);
   if (me) out.push(`<a class="${cls}" href="${e(me)}" aria-label="להתקשר ל${e(st.name)}" title="${e(st.phone)}">📞${short ? '' : ' להתקשר'}</a>`);
-  if (parents) out.push(`<a class="${cls}" href="${e(parents)}" aria-label="להתקשר להורים של ${e(st.name)}" title="${e(st.parentPhone)}">📞 הורים</a>`);
+  // With the parent's name: "📞 רונית" (on short buttons, the first word only, so the row stays narrow).
+  const pn = (st.parentName || '').trim();
+  const pLabel = pn ? (short ? pn.split(/\s+/)[0] : pn) : 'הורים';
+  if (parents) out.push(`<a class="${cls}" href="${e(parents)}" aria-label="להתקשר ל${pn ? e(pn) : `הורים של ${e(st.name)}`}" title="${e(pn ? `${pn} · ${st.parentPhone}` : st.parentPhone)}">📞 ${e(pLabel)}</a>`);
   return out.join('');
 }
 

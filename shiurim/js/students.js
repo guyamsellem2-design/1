@@ -91,6 +91,7 @@ export function editStudent(app, student, opts = {}) {
     notes: student?.notes || '',
     phone: student?.phone || '',
     parentPhone: student?.parentPhone || '',
+    parentName: student?.parentName || '',
     grade: student?.grade || '',
     noSlot: student ? !v : !!opts.oneTimeOption,
     price: student?.price || '',
@@ -103,6 +104,7 @@ export function editStudent(app, student, opts = {}) {
       ${phoneField('phone', 'טלפון התלמיד', f.phone)}
       ${phoneField('parentPhone', 'טלפון הורים', f.parentPhone)}
     </div>
+    <label class="field"><span>שם ההורה (לא חובה)</span><input class="input" name="parentName" value="${e(f.parentName)}" placeholder="למשל: רונית (אמא)" autocomplete="off"></label>
     <label class="field"><span>כיתה</span><input class="input" name="grade" value="${e(f.grade)}" placeholder="למשל: י׳2" autocomplete="off"></label>
     <label class="field"><span>כינויים (איך שאני כותב אותו לפעמים, מופרד בפסיקים)</span><input class="input" name="aliases" value="${e(f.aliases)}" placeholder="למשל: בני, בנימין כ."></label>
     <div class="field"><span>מסגרת</span><div class="seg" data-frame>${s.frames.map((fr) => `<button type="button" data-v="${e(fr.id)}" aria-pressed="${f.frame === fr.id}">${e(fr.name)}</button>`).join('')}</div></div>
@@ -168,6 +170,7 @@ export function editStudent(app, student, opts = {}) {
       const notes = $('[name=notes]').value.trim();
       const phone = $('[name=phone]').value.trim();
       const parentPhone = $('[name=parentPhone]').value.trim();
+      const parentName = $('[name=parentName]').value.trim();
       const grade = $('[name=grade]').value.trim();
       const price = Number($('[name=price]').value) > 0 ? Number($('[name=price]').value) : null;
       const dupe = s.students.find((x) => x !== student && !x.deleted && norm(x.name) === norm(name));
@@ -175,9 +178,10 @@ export function editStudent(app, student, opts = {}) {
       let st = student;
       if (isNew) {
         st = M.addStudent(s, { name, aliases, frame: f.frame, notes, phone, parentPhone, grade, day: f.noSlot ? null : f.day, time: f.time, len: f.len, from: opts.from && opts.from < defaultFrom(s) ? opts.from : defaultFrom(s) });
+        if (parentName) st.parentName = parentName;
         if (price) st.price = price;
       } else {
-        Object.assign(st, { name, aliases, frame: f.frame, notes, phone, parentPhone, grade, price });
+        Object.assign(st, { name, aliases, frame: f.frame, notes, phone, parentPhone, parentName, grade, price });
         if (slotChanged() || (!v && !f.noSlot)) M.setSlot(st, { day: f.day, time: f.time, len: f.len }, $('[name=from]')?.value || today);
       }
       app.save();
