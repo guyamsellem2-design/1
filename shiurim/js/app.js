@@ -34,11 +34,33 @@ const app = {
     try { history.replaceState(history.state, '', view === 'home' ? location.pathname : `#${view}`); } catch { /* file:// */ }
     render();
     window.scrollTo(0, 0);
+    rememberPlace();
   },
   render: () => render(),
   toast: (m, ms) => toast(m, ms),
 };
 window.__app = app; // handy for debugging and tests
+
+// Where I am in the app (screen, which student / day / week, and how far down), so a refresh or an
+// update reload comes back to the same place. Kept for this session of the app only.
+const PLACE_KEY = 'shiurim.place';
+const PLACE_VIEWS = ['home', 'day', 'table', 'calendar', 'students', 'settings', 'notebook', 'gigs'];
+const PLACE_PARAMS = ['who', 'mode', 'date', 'q'];
+function rememberPlace() {
+  if (!PLACE_VIEWS.includes(app.view)) return;
+  const params = {};
+  for (const k of PLACE_PARAMS) if (app.params && typeof app.params[k] === 'string') params[k] = app.params[k];
+  try { sessionStorage.setItem(PLACE_KEY, JSON.stringify({ view: app.view, params, y: Math.round(window.scrollY) })); } catch { /* private mode */ }
+}
+function savedPlace() {
+  try {
+    const p = JSON.parse(sessionStorage.getItem(PLACE_KEY) || 'null');
+    return p && PLACE_VIEWS.includes(p.view) ? p : null;
+  } catch { return null; }
+}
+let placeTimer = null;
+window.addEventListener('scroll', () => { clearTimeout(placeTimer); placeTimer = setTimeout(rememberPlace, 200); }, { passive: true });
+window.addEventListener('pagehide', rememberPlace);
 
 const viewEl = document.getElementById('view');
 
@@ -773,7 +795,21 @@ function handleBack() {
 (async function boot() {
   const hashView = location.hash.replace('#', '');
   const shared = await receiveShared();
-  if (!shared) app.go(['day', 'table', 'calendar', 'students', 'settings', 'notebook', 'gigs'].includes(hashView) ? hashView : 'home');
+  if (!shared) {
+    const place = savedPlace();
+    if (place) {
+      // A refresh: back to the same screen, the same student / day / week, and the same scroll position.
+      app.go(place.view, place.params || {});
+      if (place.y) {
+        const back = () => window.scrollTo(0, place.y);
+        requestAnimationFrame(back);
+        setTimeout(back, 120);
+        setTimeout(back, 400);
+      }
+    } else {
+      app.go(['day', 'table', 'calendar', 'students', 'settings', 'notebook', 'gigs'].includes(hashView) ? hashView : 'home');
+    }
+  }
   initBack({ onBack: handleBack, onArm: () => toast('לחיצה נוספת על "הקודם" תצא מהאפליקציה', 2500) });
   askPersistence();
   paintSync(syncStatus());
