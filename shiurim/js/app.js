@@ -314,7 +314,7 @@ function renderReview(app, root) {
       const attn = !r.status;
       const flags = [];
       if (r.flags.timeChangedFrom) flags.push(`השעה שונתה היום מ-${r.flags.timeChangedFrom}`);
-      if (r.flags.extra) flags.push('לא בלוח של היום');
+      if (r.flags.extra) flags.push(M.isOccasional(M.studentById(s, r.studentId), rv.date) ? (r.timeSet ? 'תלמיד מזדמן' : 'תלמיד מזדמן · לא נכתבה שעה (לחיצה לשינוי)') : 'לא בלוח של היום');
       if (r.flags.fuzzy) flags.push(`זוהה מתוך "${r.flags.fuzzy}"`);
       if (r.flags.ambiguous) flags.push('יש כמה תלמידים בשם הזה — לחצו לבחירה');
       if (r.flags.isNew && !r.studentId) flags.push('תלמיד חדש?');
@@ -412,9 +412,13 @@ function renderReview(app, root) {
       date: rv.date, exclude: rv.rows.map((r) => r.studentId).filter(Boolean),
       onPick: ({ studentId, newName }) => {
         const base = studentId ? M.newLessonFor(s, rv.date, studentId, rv.rows) : { id: uid(), studentId: null, name: newName || '', time: M.nextFreeTime(s, rv.date, rv.rows), len: 30, summary: '', note: '', tasks: [] };
-        rv.rows.push({ ...base, status: 'came', mentioned: true, flags: { isNew: !studentId } });
+        const r = { ...base, status: 'came', mentioned: true, flags: { isNew: !studentId } };
+        rv.rows.push(r);
         rv.rows.sort(M.byTime);
         render();
+        if (studentId && M.isOccasional(M.studentById(s, studentId), rv.date)) {
+          editLesson(s, { date: rv.date, lesson: r, title: 'באיזו שעה היה השיעור?', onSave: (nl) => { Object.assign(r, nl); rv.rows.sort(M.byTime); render(); } });
+        }
       },
       onPickMany: (ids) => {
         for (const l of M.newLessonsFor(s, rv.date, ids, rv.rows)) rv.rows.push({ ...l, mentioned: true, flags: {} });

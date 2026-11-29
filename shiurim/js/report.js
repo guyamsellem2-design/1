@@ -88,8 +88,13 @@ export function reportDay(app, date, { onSaved, extraAction } = {}) {
     date, exclude: lessons.map((l) => l.studentId).filter(Boolean), allowNew: true,
     onPick: ({ studentId, newName }) => {
       const base = studentId ? M.newLessonFor(s, date, studentId, lessons) : { id: 'n' + Date.now().toString(36), studentId: null, name: newName || '', time: M.nextFreeTime(s, date, lessons), len: 30, summary: '', note: '', tasks: [] };
-      lessons.push({ ...base, status: 'came' });
+      const l = { ...base, status: 'came' };
+      lessons.push(l);
       render();
+      // An occasional student has no regular time: ask for this lesson's time right away.
+      if (studentId && M.isOccasional(M.studentById(s, studentId), date)) {
+        editLesson(s, { date, lesson: l, title: 'באיזו שעה היה השיעור?', onSave: (nl) => { Object.assign(l, nl); render(); } });
+      }
     },
     onPickMany: (ids) => {
       lessons.push(...M.newLessonsFor(s, date, ids, lessons));

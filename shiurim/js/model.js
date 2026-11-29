@@ -136,14 +136,25 @@ export function slotOn(student, date) {
   if (!student) return null;
   if (student.deleted && (!student.deletedFrom || date >= student.deletedFrom)) return null;
   const versions = (student.schedule || []).filter((v) => v.from <= date).sort((a, b) => (a.from < b.from ? -1 : 1));
-  return versions.length ? versions[versions.length - 1] : null;
+  const v = versions.length ? versions[versions.length - 1] : null;
+  return v && !v.off ? v : null; // "off" = from this date on, an occasional student (no regular slot)
 }
 
 export function currentSlot(student, date = todayISO()) {
   const v = slotOn(student, date);
   if (v) return v;
+  if ((student.schedule || []).some((x) => x.from <= date)) return null; // turned occasional
   const sorted = (student.schedule || []).slice().sort((a, b) => (a.from < b.from ? -1 : 1));
-  return sorted[0] || null;
+  return sorted[0] && !sorted[0].off ? sorted[0] : null;
+}
+
+// An occasional student: lessons now and then, at a different time each time, never planned by itself.
+export const isOccasional = (student, date = todayISO()) => !!student && !currentSlot(student, date);
+
+// From `from` on, no regular slot (lessons before that date keep theirs).
+export function endSlot(student, from) {
+  student.schedule = (student.schedule || []).filter((v) => v.from < from);
+  if (student.schedule.length) student.schedule.push({ from, off: true });
 }
 
 export function activeStudents(state, date = todayISO()) {
@@ -386,7 +397,7 @@ export function newLessonsFor(state, date, studentIds, existing, startTime) {
   for (const sid of studentIds) {
     if (out.has(sid)) continue;
     const slot = slotOf(sid);
-    const len = slot ? Number(slot.len) : 30;
+    const len = slot ? Number(slot.len) : Number(studentById(state, sid)?.len) || 30;
     out.set(sid, { id: uid(), studentId: sid, name: '', time: fromMin(t), len, timeSet: true, status: null, summary: '', note: '', tasks: [] });
     t += len;
   }

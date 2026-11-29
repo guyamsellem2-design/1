@@ -36,11 +36,11 @@ export function renderStudents(app, root) {
       const v = M.currentSlot(st, today);
       const d = dayOf(st);
       if (d !== lastDay) {
-        ul.appendChild(el(`<li class="day-sep"><span class="grow">${d == null ? 'בלי יום קבוע' : `יום ${e(DAY_NAMES[d])}`}</span><span class="hint">${perDay.get(d)}</span></li>`));
+        ul.appendChild(el(`<li class="day-sep"><span class="grow">${d == null ? 'מזדמנים (בלי יום קבוע)' : `יום ${e(DAY_NAMES[d])}`}</span><span class="hint">${perDay.get(d)}</span></li>`));
         lastDay = d;
       }
       const li = el(`<li class="tap st-row"><span class="grow"><b>${e(st.name)}</b>${st.grade ? ` <span class="tag">${e(st.grade)}</span>` : ''}${st.aliases?.length ? ` <span class="hint">(${e(st.aliases.join(', '))})</span>` : ''}</span>
-        <span class="muted" style="font-size:14px">${v ? `${e(DAY_NAMES[v.day])} ${e(v.time)} · ${e(lenLabel(v.len))}` : 'בלי שעה קבועה'}</span>
+        <span class="muted" style="font-size:14px">${v ? `${e(DAY_NAMES[v.day])} ${e(v.time)} · ${e(lenLabel(v.len))}` : 'מזדמן'}</span>
         ${owed.has(st.id) ? `<span class="tag pay-tag" title="עוד לא שולם">₪ ${e(owedLabel(owed.get(st.id)))}</span>` : ''}
         <span class="calls">${callLinks(st, { short: true })}</span><span class="chev">‹</span></li>`);
       li.addEventListener('click', (ev) => { if (!ev.target.closest('a.call')) editStudent(app, st); });
@@ -87,7 +87,7 @@ export function editStudent(app, student, opts = {}) {
     frame: student?.frame || 'yeshiva',
     day: v ? v.day : opts.day ?? s.settings.workDays[0],
     time: v ? v.time : opts.time || s.settings.dayStart,
-    len: v ? Number(v.len) : Number(opts.len) || 30,
+    len: v ? Number(v.len) : Number(student?.len) || Number(opts.len) || 30,
     notes: student?.notes || '',
     phone: student?.phone || '',
     parentPhone: student?.parentPhone || '',
@@ -116,16 +116,19 @@ export function editStudent(app, student, opts = {}) {
     <label class="field"><span>כינויים (איך שאני כותב אותו לפעמים, מופרד בפסיקים)</span><input class="input" name="aliases" value="${e(f.aliases)}" placeholder="למשל: בני, בנימין כ."></label>
     <div class="field"><span>מסגרת</span><div class="seg" data-frame>${s.frames.map((fr) => `<button type="button" data-v="${e(fr.id)}" aria-pressed="${f.frame === fr.id}">${e(fr.name)}</button>`).join('')}</div></div>
     <label class="field" data-pricewrap ${M.perLessonFrame(s, f.frame) ? '' : 'hidden'}><span>מחיר לשיעור ₪ (לא חובה, כדי לראות סכומים)</span><input class="input" type="number" inputmode="numeric" min="0" step="5" name="price" value="${e(f.price)}" placeholder="למשל 150" dir="ltr"></label>
-    <div class="field"><span>יום קבוע</span><div class="seg" data-day>${days.map((d) => `<button type="button" data-v="${d}" aria-pressed="${!f.noSlot && Number(f.day) === d}">${e(DAY_NAMES[d])}</button>`).join('')}
+    <div class="field"><span>מתי לומד</span><div class="seg" data-kind>
+      <button type="button" data-v="regular" aria-pressed="${!f.noSlot}">יום ושעה קבועים</button>
+      <button type="button" data-v="occasional" aria-pressed="${f.noSlot}">מזדמן (כל פעם שעה אחרת)</button></div></div>
+    <p class="hint" data-occhint ${f.noSlot ? '' : 'hidden'} style="margin-top:-6px">תלמיד מזדמן לא נכנס לבד לאף יום. כשיש שיעור מוסיפים אותו לאותו יום (בדיווח, בסידור יום, ביומן או בכתיבה: "${e(f.name || 'יוסי')} הגיע ב-17:30") ובוחרים שעה. השם מזוהה בכתיבה כמו של כל תלמיד.</p>
+    <div class="field" data-regular><span>יום קבוע</span><div class="seg" data-day>${days.map((d) => `<button type="button" data-v="${d}" aria-pressed="${!f.noSlot && Number(f.day) === d}">${e(DAY_NAMES[d])}</button>`).join('')}
       ${allDays.length ? `<select class="input" data-otherday style="width:auto;min-height:38px;padding:4px 8px"><option value="">יום אחר…</option>${allDays.map((d) => `<option value="${d}">${e(DAY_NAMES[d])}</option>`).join('')}</select>` : ''}</div></div>
     <div class="two">
-      <label class="field"><span>שעה קבועה</span><input class="input" type="time" step="300" name="time" value="${e(f.time)}" dir="ltr"></label>
+      <label class="field" data-regular><span>שעה קבועה</span><input class="input" type="time" step="300" name="time" value="${e(f.time)}" dir="ltr"></label>
       <div class="field"><span>אורך שיעור</span><div class="seg" data-len>${[30, 45, 60].map((n) => `<button type="button" data-v="${n}" aria-pressed="${f.len === n}">${n}</button>`).join('')}</div></div>
     </div>
     <div data-warn></div>
     ${!isNew ? `<label class="field" data-fromwrap hidden><span>השינוי ביום/שעה/אורך חל מתאריך (שיעורים שכבר עברו לא משתנים)</span><input class="input" type="date" name="from" value="${e(today)}"></label>` : ''}
     <label class="field"><span>הערות</span><textarea class="input" name="notes" rows="2">${e(f.notes)}</textarea></label>
-    ${opts.oneTimeOption ? `<p class="hint" data-onetimehint style="margin-top:-6px">בלי יום קבוע: נכנס רק ליום הזה, והשם יזוהה מעכשיו בכתיבה. בחירת יום תהפוך אותו לשיעור קבוע.</p>` : ''}
     ${!isNew ? '<div data-history></div>' : ''}
   </div>`);
   const $ = (q) => body.querySelector(q);
@@ -141,7 +144,12 @@ export function editStudent(app, student, opts = {}) {
     $('[name=parentName2]').focus();
   });
   const press = (group, val) => body.querySelectorAll(`[data-${group}] button`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v) === String(val)));
-  const slotChanged = () => !isNew && v && (Number(f.day) !== Number(v.day) || f.time !== v.time || Number(f.len) !== Number(v.len));
+  const slotChanged = () => !isNew && v && (f.noSlot || Number(f.day) !== Number(v.day) || f.time !== v.time || Number(f.len) !== Number(v.len));
+  const paintKind = () => {
+    press('kind', f.noSlot ? 'occasional' : 'regular');
+    body.querySelectorAll('[data-regular]').forEach((x) => { x.hidden = f.noSlot; });
+    $('[data-occhint]').hidden = !f.noSlot;
+  };
   const check = () => {
     const w = f.noSlot ? [] : M.overlaps(s, { day: f.day, time: f.time, len: f.len }, student?.id);
     $('[data-warn]').innerHTML = w.length ? `<div class="banner" style="background:var(--warn);color:var(--warn-ink)">⚠︎ חופף ל${e(w.map((x) => x.name).join(', '))} ב${e(DAY_NAMES[f.day])}</div>` : '';
@@ -152,11 +160,16 @@ export function editStudent(app, student, opts = {}) {
     if (!b) return;
     const g = b.parentElement.dataset;
     if ('frame' in g) { f.frame = b.dataset.v; press('frame', f.frame); $('[data-pricewrap]').hidden = !M.perLessonFrame(s, f.frame); }
+    if ('kind' in g) {
+      f.noSlot = b.dataset.v === 'occasional';
+      paintKind();
+      if (!f.noSlot) press('day', f.day);
+    }
     if ('day' in g) {
-      f.noSlot = !f.noSlot && Number(f.day) === Number(b.dataset.v) && !!opts.oneTimeOption;
+      f.noSlot = false;
       f.day = Number(b.dataset.v);
-      press('day', f.noSlot ? -1 : f.day);
-      $('[data-onetimehint]') && ($('[data-onetimehint]').hidden = !f.noSlot);
+      press('day', f.day);
+      paintKind();
     }
     if ('len' in g) { f.len = Number(b.dataset.v); press('len', f.len); }
     check();
@@ -167,9 +180,10 @@ export function editStudent(app, student, opts = {}) {
       f.day = Number(ev.target.value); f.noSlot = false;
       const seg = $('[data-day]');
       if (!seg.querySelector(`[data-v="${f.day}"]`)) seg.insertBefore(el(`<button type="button" data-v="${f.day}">${e(DAY_NAMES[f.day])}</button>`), ev.target);
-      press('day', f.day); check();
+      press('day', f.day); paintKind(); check();
     }
   });
+  paintKind();
   check();
 
   if (!isNew) renderHistory(s, student, $('[data-history]'));
@@ -196,9 +210,14 @@ export function editStudent(app, student, opts = {}) {
         if (parentPhone2) st.parentPhone2 = parentPhone2;
         if (parentName2) st.parentName2 = parentName2;
         if (price) st.price = price;
+        if (f.noSlot) st.len = f.len;
       } else {
         Object.assign(st, { name, aliases, frame: f.frame, notes, phone, parentPhone, parentName, parentPhone2, parentName2, grade, price });
-        if (slotChanged() || (!v && !f.noSlot)) M.setSlot(st, { day: f.day, time: f.time, len: f.len }, $('[name=from]')?.value || today);
+        if (f.noSlot) {
+          // Occasional from now on: no regular slot from the chosen date; lessons before it stay as they were.
+          if (v) M.endSlot(st, $('[name=from]')?.value || today);
+          st.len = f.len;
+        } else if (slotChanged() || !v) M.setSlot(st, { day: f.day, time: f.time, len: f.len }, $('[name=from]')?.value || today);
       }
       app.save();
       close();

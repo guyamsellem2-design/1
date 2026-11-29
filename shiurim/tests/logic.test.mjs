@@ -349,3 +349,34 @@ test('gigs: grouped by what needs attention, money left to close', () => {
   assert.deepEqual(t(M.gigGroups(s, today).closed), ['בוצע', 'סגור']);
   assert.deepEqual(M.migrate({}).gigs, []);
 });
+
+test('occasional students: never planned by themselves, reported when there is a lesson, at its own time', () => {
+  const { s, ids } = setup();
+  const occ = M.addStudent(s, { name: 'עמית', day: null, frame: 'private' });
+  occ.len = 45;
+  assert.ok(M.isOccasional(occ));
+  assert.ok(!M.getDay(s, TUE).lessons.some((l) => l.studentId === occ.id), 'not on any day by itself');
+
+  // Written in the report with a time: on that day, at that time, with his usual length.
+  const [rv] = review(s, 'עמית הגיע ב-17:30, סולמות');
+  const r = row(rv, occ.id);
+  assert.equal(r.time, '17:30');
+  assert.equal(r.status, 'came');
+  M.applyReview(s, rv);
+  const l = M.getDay(s, TUE).lessons.find((x) => x.studentId === occ.id);
+  assert.equal(l.time, '17:30');
+  const [next] = M.newLessonsFor(s, '2026-10-20', [occ.id], []);
+  assert.equal(next.len, 45);
+
+  // A regular student who becomes occasional from a date: earlier days keep him, later ones don't.
+  const yos = M.studentById(s, ids.yosef);
+  M.endSlot(yos, '2026-11-01');
+  assert.ok(M.getDay(s, '2026-10-27').lessons.some((x) => x.studentId === ids.yosef));
+  assert.ok(!M.getDay(s, '2026-11-03').lessons.some((x) => x.studentId === ids.yosef));
+  assert.ok(M.isOccasional(yos, '2026-11-03'));
+  assert.ok(!M.isOccasional(yos, '2026-10-27'));
+  // ...and back to a regular slot later.
+  M.setSlot(yos, { day: 2, time: '16:00', len: 30 }, '2026-12-01');
+  assert.equal(M.getDay(s, '2026-12-01').lessons.find((x) => x.studentId === ids.yosef).time, '16:00');
+  assert.ok(!M.getDay(s, '2026-11-17').lessons.some((x) => x.studentId === ids.yosef));
+});

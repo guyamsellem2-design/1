@@ -292,9 +292,12 @@ export function renderTable(app, root) {
         date: d, exclude: day0.lessons.map((l) => l.studentId).filter(Boolean),
         onPick: ({ studentId, newName }) => {
           const { id, ...fresh } = studentId ? M.newLessonFor(s, d, studentId, day0.lessons) : { name: newName, time: M.nextFreeTime(s, d), len: 30 };
-          M.addLesson(s, d, fresh);
+          const l = M.addLesson(s, d, fresh);
           app.save();
           refreshRow(d);
+          if (studentId && M.isOccasional(M.studentById(s, studentId), d)) {
+            editLesson(s, { date: d, lesson: l, title: 'באיזו שעה?', onSave: (nl) => { M.updateLesson(s, d, l.id, nl); app.save(); refreshRow(d); } });
+          }
         },
         onPickMany: (ids) => { M.setDayLessons(s, d, [...day0.lessons, ...M.newLessonsFor(s, d, ids, day0.lessons)]); app.save(); refreshRow(d); },
         onActivity: () => editActivity(s, { date: d, time: M.nextFreeTime(s, d), onSave: (l) => { M.setDayLessons(s, d, [...M.getDay(s, d).lessons, l]); app.save(); refreshRow(d); } }),
