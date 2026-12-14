@@ -3814,6 +3814,13 @@
   }
   .move-btn:hover{ color:var(--text); border-color:var(--muted2); }
 
+  /* The menu is ordered by hand, like the chips it grew out of: hold one and drag. The whole
+     gesture has to belong to JS from the first touch, or the browser treats it as a page scroll
+     before the hold has had time to arm -- same reason .feel-chip carries this. */
+  .habit-chip-grid .habit-chip{ touch-action:none; user-select:none; }
+  .habit-chip-grid .habit-chip.dragging{ box-shadow:0 10px 24px -6px rgba(0,0,0,0.45); position:relative; z-index:5; }
+  .habit-chip-grid .habit-chip.list-drag-over{ outline:2px dashed var(--drag-color, var(--gold)); outline-offset:2px; }
+
 </style>
 </head>
 <body>
@@ -4332,7 +4339,7 @@
     <div id="secbody-schedule">
       <div class="schedule-tabs" id="scheduleTabs">
         <button type="button" class="schedule-tab-btn" data-tab="calendar" onclick="setScheduleTab('calendar')">יומן</button>
-        <button type="button" class="schedule-tab-btn" data-tab="habits" onclick="setScheduleTab('habits')">הרגלים</button>
+        <button type="button" class="schedule-tab-btn" data-tab="habits" onclick="setScheduleTab('habits')">מה שעושה לי טוב</button>
         <button type="button" class="schedule-tab-btn" data-tab="tasks" onclick="setScheduleTab('tasks')">משימות</button>
         <button type="button" class="schedule-tab-btn" data-tab="anchors" onclick="setScheduleTab('anchors')">עוגנים</button>
       </div>
@@ -4609,7 +4616,7 @@ const DAYS = ['ראשון','שני','שלישי','רביעי','חמישי','שי
 const DAYS_ICAL = ['SU','MO','TU','WE','TH','FR','SA'];
 const STORAGE_KEY = 'planner-data-v3';
 
-let data = { domains: [], anchors: [], tasks: [], someday: [], notes: {}, reflectionBanks:{fed:[],hard:[],insights:[]}, softMode:false, nightMode:false, collapsedSections:{}, suggestions: [], domainNotes: {}, domainNoteHeaders: {}, notebooks: [], notebookMigrated:false, gcalConnected:false, gcalLastSync:null, gcalCalendarIds:['primary'], gcalWriteCalendarId:null, gcalDeletedEventIds: [], uiState:{}, importantTopics: [], topicActions: [], topicWeeklyActions: [], gcalAccountEmail:null, notesMigrated:false, scheduleViewMode:'grid', selfChoiceReminders: [], homeEnergy:60, activeEmotions: [], activeNeeds: [], activeGoodThings: [], emotionNote: '', needNote: '', emotionsList: [], needsList: [], goodThingsList: [], chipBanksSeeded: false, goodThingsRestoredOnce: false, breathIn:3, breathHold:3, breathOut:6, breathSoundOn:true, todayIdeas: [], todayIdeasDate: '', todayIdeasShowFavOnly: false, dayIntention:'', dayIntentionDate:'', bodyLocationsList: [], activeBodyLocations: [], bodyNote: '', bodyBankSeeded: false, qSoulNote:'', qPowerNote:'', qHealingNote:'', qFreeSelfNote:'', qExpressNote:'', procWantNote:'', procTrueWantNote:'', inspiringVideos: [], habits: [], lists: [], possibilities: [], customTimerPresets: [], inbox: [], onboardingDismissed: false };
+let data = { domains: [], anchors: [], tasks: [], someday: [], notes: {}, reflectionBanks:{fed:[],hard:[],insights:[]}, softMode:false, nightMode:false, collapsedSections:{}, suggestions: [], domainNotes: {}, domainNoteHeaders: {}, notebooks: [], notebookMigrated:false, gcalConnected:false, gcalLastSync:null, gcalCalendarIds:['primary'], gcalWriteCalendarId:null, gcalDeletedEventIds: [], uiState:{}, importantTopics: [], topicActions: [], topicWeeklyActions: [], gcalAccountEmail:null, notesMigrated:false, scheduleViewMode:'grid', selfChoiceReminders: [], homeEnergy:60, activeEmotions: [], activeNeeds: [], activeGoodThings: [], emotionNote: '', needNote: '', emotionsList: [], needsList: [], goodThingsList: [], chipBanksSeeded: false, goodThingsRestoredOnce: false, goodThingsMerged: false, breathIn:3, breathHold:3, breathOut:6, breathSoundOn:true, todayIdeas: [], todayIdeasDate: '', todayIdeasShowFavOnly: false, dayIntention:'', dayIntentionDate:'', bodyLocationsList: [], activeBodyLocations: [], bodyNote: '', bodyBankSeeded: false, qSoulNote:'', qPowerNote:'', qHealingNote:'', qFreeSelfNote:'', qExpressNote:'', procWantNote:'', procTrueWantNote:'', inspiringVideos: [], habits: [], lists: [], possibilities: [], customTimerPresets: [], inbox: [], onboardingDismissed: false };
 const minimizedDays = new Set(DAYS.map((_,i)=>i).filter(i=>i!==new Date().getDay()));
 function toggleDayMinimize(dayIdx){
   if(minimizedDays.has(dayIdx)) minimizedDays.delete(dayIdx); else minimizedDays.add(dayIdx);
@@ -4695,6 +4702,7 @@ function loadData(){
         data.chipBanksSeeded = true;
       }
       data.goodThingsRestoredOnce = !!parsed.goodThingsRestoredOnce;
+      data.goodThingsMerged = !!parsed.goodThingsMerged;
       if(!data.goodThingsRestoredOnce){
         // one-time fix: an early version made the built-in "מה שעושה לי טוב" suggestions just as
         // deletable as anything else, before the icons had real touch targets, and one got deleted
@@ -4776,6 +4784,7 @@ function loadData(){
   migrateListsIntoNotebook();
   migrateInboxAway();
   normaliseLongHabits();
+  mergeGoodThingsIntoHabits();
   // after activeNoteDomain has been defaulted, so a remembered topic wins over the first one
   restoreUiState();
   restoreViewState();
@@ -13948,6 +13957,7 @@ function chipListKey(bank){ return bank==='activeEmotions'?'emotionsList':bank==
 // selections on the list object itself instead of a global data field -- these two accessors let
 // every other chip-bank function below stay agnostic to which kind of bank it's operating on.
 function chipDefsArray(bank){
+  if(bank==='habits') return data.habits || (data.habits = []);
   if(bank.startsWith('list:')){
     const l = listById(bank.slice(5));
     if(!l) return [];
@@ -13978,6 +13988,7 @@ function setChipHeader(bank, chipId, headerId){
   rerenderChipBank(bank);
 }
 function chipSelectedArray(bank){
+  if(bank==='habits') return [];   // chosen-now is "עשיתי היום" on the entry itself
   if(bank.startsWith('list:')){
     const l = listById(bank.slice(5));
     if(!l) return [];
@@ -13988,8 +13999,8 @@ function chipSelectedArray(bank){
   return data[bank];
 }
 function rerenderChipBank(bank){
-  if(bank.startsWith('list:')) renderListsView();
-  else if(bank==='activeGoodThings') renderToolsView();
+  if(bank==='habits') renderHabits();
+  else if(bank.startsWith('list:')) renderListsView();
   else renderFeelBar();
 }
 function hashChipColor(id){
@@ -14082,7 +14093,7 @@ function startChipPress(e, bank, id){
   chipPressState = {
     bank, id, chip, active:false, everMoved:false, scrolling:false, targetId:null, targetHeaderId:undefined,
     sourceHeaderId: (item && item.headerId) || '',
-    dragColor: hashChipColor(id),
+    dragColor: bank==='habits' ? ((item && item.color) || HABIT_COLORS[0]) : hashChipColor(id),
     startX:e.clientX, startY:e.clientY, lastY:e.clientY,
     timer: setTimeout(()=>{
       if(!chipPressState || chipPressState.scrolling) return;
@@ -14119,7 +14130,7 @@ function onChipPressMove(e){
   chipPressState.chip.style.pointerEvents = 'none';
   const under = document.elementFromPoint(e.clientX, e.clientY);
   chipPressState.chip.style.pointerEvents = '';
-  const targetChip = under ? under.closest('.feel-chip[data-drag-id]') : null;
+  const targetChip = under ? under.closest('.feel-chip[data-drag-id], .habit-chip[data-drag-id]') : null;
   const targetGroup = under ? under.closest('.chip-group[data-header-id]') : null;
   document.querySelectorAll('.list-drag-over').forEach(c=>{ c.classList.remove('list-drag-over'); c.style.removeProperty('--drag-color'); });
   document.querySelectorAll('.list-drag-over-reassign').forEach(c=>{ c.classList.remove('list-drag-over-reassign'); c.style.removeProperty('--drag-color'); });
@@ -14328,6 +14339,13 @@ function toggleEmotionsBank(){ emotionsBankOpen = !emotionsBankOpen; renderFeelB
 function toggleNeedsBank(){ needsBankOpen = !needsBankOpen; renderFeelBar(); }
 function toggleBodyBank(){ bodyBankOpen = !bodyBankOpen; renderFeelBar(); }
 function toggleMoreQuestions(){ moreQuestionsOpen = !moreQuestionsOpen; renderFeelBar(); }
+function openGoodThingsMenu(){
+  switchMainView('home');
+  if(isSectionCollapsed('schedule')) toggleSection('schedule');
+  setScheduleTab('habits');
+  render();
+  requestAnimationFrame(()=>scrollElIntoView(document.getElementById('habitsBlock')));
+}
 function jumpToProcrastinationLoop(){
   switchMainView('tools');
   if(!procBlockOpen){ procBlockOpen = true; renderProcrastinationBlock(); updateCollapseAllButton(); }
@@ -14708,6 +14726,37 @@ function normaliseLongHabits(){
   (data.habits || []).forEach(h => { if(splitLongHabitTitle(h)) changed = true; });
   if(changed) saveData();
 }
+/* ---------- one menu, not two lists ----------
+   "הרגלים" and "מה שעושה לי טוב" were the same thing wearing two faces: a row of chips, each one
+   an action you might choose to do, each tapped when you choose it. Keeping them apart meant
+   deciding, before writing a single word, whether "הליכה קצרה בחוץ" was a habit or a kindness —
+   a question with no answer, asked every time.
+
+   They are one list now, and it reads as a menu: things that do me good, with the options a habit
+   always had (זמן · + ליומן · תיאור · נתחיל בקטן · מטרה סופית · עשיתי).
+
+   The fold runs once and matches on the text, so a device that syncs the merged list and then runs
+   this against its own old bank adds nothing twice. data.goodThingsList is left exactly as it was
+   in storage — nothing is deleted here, it simply stops being drawn as a second place. */
+function mergeGoodThingsIntoHabits(){
+  if(data.goodThingsMerged) return false;
+  if(!data.habits) data.habits = [];
+  const already = new Set((data.habits||[]).map(h => (h.text||'').trim()));
+  let added = 0;
+  (data.goodThingsList||[]).forEach(g => {
+    const label = (g.label||'').trim();
+    if(!label || already.has(label)) return;
+    already.add(label);
+    data.habits.push({
+      id: uid(), text: label, description:'', smallStart:'', finalGoal:'',
+      smallStarts: [], color: nextHabitColor(), createdAt: Date.now(),
+    });
+    added++;
+  });
+  data.goodThingsMerged = true;
+  saveData();
+  return added > 0;
+}
 function nextHabitColor(){
   const used = (data.habits||[]).map(h=>h.color);
   return HABIT_COLORS.find(c => !used.includes(c)) || HABIT_COLORS[(data.habits||[]).length % HABIT_COLORS.length];
@@ -14871,22 +14920,25 @@ function renderHabits(){
   const sel = habits.find(h=>h.id===selectedHabitId);
   withFocusPreserved('habitsBlock', ()=>{
     el.innerHTML = `
+      <p class="hint" style="margin:0 0 10px;">תפריט של דברים שעושים לי טוב. הקשה על אחד פותחת אותו — שם אפשר לסמן שעשית, לתת לו זמן, לשלוח אותו ליומן או לפרק אותו להתחלה קטנה יותר.</p>
       <div class="habit-chip-grid">
         ${habits.map(h=>{
           const on = h.id===selectedHabitId;
           const doneToday = h.lastDoneDate===ymd(new Date());
           const c = h.color || HABIT_COLORS[0];
-          return `<button type="button" class="habit-chip ${on?'on':''} ${doneToday?'done':''}"
+          return `<button type="button" class="habit-chip ${on?'on':''} ${doneToday?'done':''}" data-drag-id="${h.id}"
             style="${on ? `background:${c}; border-color:${c}; color:${contrastTextColor(c)};` : `border-color:${c};`}"
-            onclick="selectHabit('${h.id}')">${escapeHtml(h.text)}${doneToday?' ✓':''}</button>`;
+            onpointerdown="startChipPress(event,'habits','${h.id}')"
+            onclick="selectHabit('${h.id}')"
+            title="הקשה: פתיחה · החזקה וגרירה: סידור התפריט">${escapeHtml(h.text)}${doneToday?' ✓':''}</button>`;
         }).join('')}
       </div>
       <div class="add-row habit-add-row">
-        <input type="text" id="habitInput" data-field-key="habitInput" maxlength="${HABIT_TITLE_MAX}" placeholder="פעולה קטנה לעשות באופן קבוע" onkeydown="if(event.key==='Enter') addHabit();">
-        <button onclick="addHabit()">הוסף הרגל</button>
+        <input type="text" id="habitInput" data-field-key="habitInput" maxlength="${HABIT_TITLE_MAX}" placeholder="פעולה שעושה לי טוב" onkeydown="if(event.key==='Enter') addHabit();">
+        <button onclick="addHabit()">הוספה</button>
       </div>
-      ${sel ? habitPanelHtml(sel) : (habits.length ? '' : '<div class="empty">עדיין אין כאן הרגלים — אפשר להתחיל עם אחד קטן</div>')}
-      <div class="habits-footnote">זו הזמנה, לא מעקב — יום, שנה, לא משנה 🥰 תמיד אפשר להתחיל שוב.</div>
+      ${sel ? habitPanelHtml(sel) : (habits.length ? '' : '<div class="empty">התפריט ריק עדיין — אפשר להתחיל עם דבר אחד קטן שעושה לך טוב</div>')}
+      <div class="habits-footnote">תפריט לבחור ממנו, לא מעקב — יום, שנה, לא משנה 🥰 תמיד אפשר להתחיל שוב.</div>
     `;
   });
 }
@@ -15972,7 +16024,7 @@ function searchAll(q){
   const results = [];
   data.tasks.forEach(t=>{ if((t.text||'').toLowerCase().includes(q)) results.push({type:'task', id:t.id, label:'משימה', text:t.text}); });
   data.someday.forEach(s=>{ if((s.text||'').toLowerCase().includes(q)) results.push({type:'someday', id:s.id, label:'דברים לעשות', text:s.text}); });
-  data.habits.forEach(h=>{ if((h.text||'').toLowerCase().includes(q)) results.push({type:'habit', id:h.id, label:'הרגל', text:h.text}); });
+  data.habits.forEach(h=>{ if((h.text||'').toLowerCase().includes(q)) results.push({type:'habit', id:h.id, label:'מה שעושה לי טוב', text:h.text}); });
   (data.todayIdeas||[]).forEach(t=>{ if((t.text||'').trim() && t.text.toLowerCase().includes(q)) results.push({type:'todayIdea', id:t.id, label:'מה בא לי היום', text:t.text}); });
   (data.inbox||[]).forEach(it=>{ if((it.text||'').toLowerCase().includes(q)) results.push({type:'inbox', id:it.id, label:'תיבת קליטה', text:it.text}); });
   data.domains.forEach(d=>{
@@ -16015,7 +16067,8 @@ function jumpToSearchResult(type, id, extra){
     render();
     requestAnimationFrame(()=>scrollElIntoView(document.querySelector(`.someday-li[data-drag-id="${id}"]`)));
   } else if(type==='habit'){
-    switchMainView('home');
+    openGoodThingsMenu();
+    requestAnimationFrame(()=>selectHabit(id));
   } else if(type==='todayIdea'){
     switchMainView('home');
     if(!todayIdeasOpen) toggleTodayIdeasBlock();
@@ -16630,17 +16683,16 @@ function renderToolsView(){
   const el = document.getElementById('toolsContent');
   const elTop = document.getElementById('toolsContentTop');
   if(!el) return;
-  const openGood = isToolCardOpen('goodThings');
   const openPoss = isToolCardOpen('possibilities');
   const openTimer = isToolCardOpen('timer');
   const openBreath = isToolCardOpen('breathing');
+  // "מה שעושה לי טוב" and "הרגלים" were one list all along; the list lives on the home page now,
+  // and what is left here is the signpost, so looking for it in the old place still finds it
   if(elTop) elTop.innerHTML = `
     <div class="tools-card">
-      <h3 class="tools-card-fold" onclick="toggleToolCard('goodThings')">${openGood?'▾':'▸'} 💛 מה שעושה לי טוב</h3>
-      ${openGood ? `
-      <p class="hint" style="margin:0 0 4px;">דברים שמרגיעים ומטעינים. מסמנים מה בוחרים עכשיו — נשאר מסומן עד שלוחצים שוב.</p>
-      <p class="hint" style="margin:0 0 10px;">הקשה מסמנת · החזקה וגרירה מסדרת</p>
-      ${feelChipGridHtml('activeGoodThings')}` : ''}
+      <h3 style="margin:0 0 6px;">💛 מה שעושה לי טוב</h3>
+      <p class="hint" style="margin:0 0 10px;">התפריט הזה עבר לדף הבית, ביחד עם ההרגלים — אותה רשימה, עם זמן, יומן והתחלות קטנות.</p>
+      <button type="button" class="soft-btn" onclick="openGoodThingsMenu()">לפתיחת התפריט</button>
     </div>`;
   el.innerHTML = `
     <div class="tools-card">
