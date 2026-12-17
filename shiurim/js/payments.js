@@ -17,8 +17,11 @@ export function owedLabel(u) {
 }
 
 // The small toggle on a lesson card: "💰 שולם" / "₪ לא שולם".
+// Each tap moves on: not paid → paid → no charge (justified, no money asked) → not paid.
 export function payButton(l, attrs = 'data-pay') {
-  return `<button type="button" class="pay-chip ${l.paid ? 'on' : ''}" ${attrs} aria-pressed="${!!l.paid}">${l.paid ? '💰 שולם' : '₪ לא שולם'}</button>`;
+  const st = M.payState(l);
+  const label = { paid: '💰 שולם', nocharge: '🚫 לא לחייב', unpaid: '₪ לא שולם' }[st];
+  return `<button type="button" class="pay-chip ${st === 'paid' ? 'on' : st === 'nocharge' ? 'off' : ''}" ${attrs} aria-label="תשלום: ${label}, לחיצה משנה">${label}</button>`;
 }
 
 // A student's unpaid lessons: tick what was paid, or "שילם על הכל".
@@ -39,13 +42,20 @@ export function openPayments(app, studentId, { onDone } = {}) {
       <input type="checkbox" data-pay-id="${e(l.id)}" data-date="${e(l.date)}">
       <span class="grow">${e(fmtDay(l.date))} <span class="hint" dir="ltr">${e(l.time)}</span>${l.summary ? `<br><span class="hint">${e(l.summary)}</span>` : ''}</span>
       ${price ? `<span class="hint">${money(price)}</span>` : ''}</label></li>`).join('')}`).join('')}</ul>
-    ${lessons.length > 1 ? '<p class="hint" style="margin:8px 2px 0">משלמים על חודש? "שולם על…" ליד החודש. אחרת מסמנים את מה ששולם ולוחצים "שמור". שיעור שסומן בטעות אפשר להחזיר מהשיעור עצמו.</p>' : ''}
+    ${lessons.length > 1 ? '<p class="hint" style="margin:8px 2px 0">משלמים על חודש? "שולם על…" ליד החודש. אחרת מסמנים את מה ששולם ולוחצים "שמור". שיעור שבוטל מסיבה מוצדקת: מסמנים ולוחצים "לא לחייב". שיעור שסומן בטעות אפשר להחזיר מהשיעור עצמו.</p>' : ''}
     ${price ? '' : `<p class="hint" style="margin:8px 2px 0">אפשר לכתוב מחיר לשיעור בכרטיס של ${e(st.name)} ברשימת התלמידים, ואז יופיע גם הסכום.</p>`}
   </div>`);
   const mark = (pairs) => {
     for (const { date, id } of pairs) M.setPaid(s, date, id, true, today);
     app.save();
     toast(pairs.length === 1 ? 'סומן ששולם ✓' : `${pairs.length} שיעורים סומנו ששולמו ✓`);
+    onDone && onDone();
+  };
+  // Justified (e.g. cancelled for a good reason): no money is asked for these.
+  const noCharge = (pairs) => {
+    for (const { date, id } of pairs) { const l = M.updateLesson(s, date, id, {}); if (l) M.setPayState(l, 'nocharge', today); }
+    app.save();
+    toast(pairs.length === 1 ? 'סומן "לא לחייב" ✓' : `${pairs.length} שיעורים סומנו "לא לחייב" ✓`);
     onDone && onDone();
   };
   let sheet;
@@ -58,6 +68,7 @@ export function openPayments(app, studentId, { onDone } = {}) {
   if (lessons.length === 1) {
     body.querySelector('[data-pay-id]').checked = true;
     actions.push({ label: 'שולם ✓', cls: 'primary', grow: true, onClick: (close) => { close(); mark([{ date: lessons[0].date, id: lessons[0].id }]); } });
+    actions.push({ label: '🚫 לא לחייב', cls: '', onClick: (close) => { close(); noCharge([{ date: lessons[0].date, id: lessons[0].id }]); } });
   } else if (lessons.length) {
     actions.push({
       label: 'שמור', cls: 'primary', grow: true, onClick: (close) => {
@@ -69,6 +80,14 @@ export function openPayments(app, studentId, { onDone } = {}) {
     if (lessons.length > 1) {
       actions.push({ label: 'הכל שולם', cls: '', onClick: (close) => { close(); mark(lessons.map((l) => ({ date: l.date, id: l.id }))); } });
     }
+    actions.push({
+      label: '🚫 לא לחייב', cls: '', onClick: (close) => {
+        const picked = [...body.querySelectorAll('[data-pay-id]:checked')].map((x) => ({ date: x.dataset.date, id: x.dataset.payId }));
+        if (!picked.length) { toast('מסמנים קודם את השיעורים שלא מחייבים עליהם'); return; }
+        close();
+        noCharge(picked);
+      },
+    });
   }
   actions.push({ label: lessons.length ? 'ביטול' : 'סגור', cls: 'ghost' });
   sheet = openSheet({ title: `💰 תשלומים · ${st.name}`, body, actions });

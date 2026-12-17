@@ -380,3 +380,70 @@ test('occasional students: never planned by themselves, reported when there is a
   assert.equal(M.getDay(s, '2026-12-01').lessons.find((x) => x.studentId === ids.yosef).time, '16:00');
   assert.ok(!M.getDay(s, '2026-11-17').lessons.some((x) => x.studentId === ids.yosef));
 });
+
+test('what goes into the payment request: justified = out, unjustified = in, unreported = never', () => {
+  const { s, ids } = setup();
+  const MON = '2026-10-19'; // nobody's regular day: only TUE lessons exist
+  const T1 = '2026-10-13';
+  const T2 = '2026-10-20';
+  const T3 = '2026-10-27'; // elections
+  // T1: came, notified absence (unjustified for pay = counts), trip not announced (counts), trip announced (out)
+  const [r1] = review(s, 'שלמה הגיע\nבנימין לא הגיע והודיע\nיוסף - טיול, לא הודיעו מראש\nדוד - טיול, הודיעו מראש', T1);
+  M.applyReview(s, r1);
+  // T2: nothing reported (must not count)
+  // T3: a whole day off for a justified reason
+  M.cancelDay(s, T3, 'בחירות');
+  const [m] = M.frameSummary(s, '2026-10-01', '2026-10-31', '2026-10-31');
+  assert.equal(m.came + m.absent + m.sys, 3, 'came + notified absence + unannounced trip');
+  assert.equal(m.pre, 1, 'the announced trip is apart');
+  assert.equal(m.total, 3);
+  assert.equal(m.openPast, 8, '6/10 and T2 unreported: listed apart, not counted');
+  assert.equal(M.holidayOn(s, T3), 'בחירות');
+  assert.equal(M.getDay(s, T3).lessons.length, 0);
+  void MON; void ids;
+
+  // The announced trip: "no make-up" takes it off the make-up list, and it still doesn't count.
+  const dl = M.getDay(s, T1).lessons.find((l) => l.status === 'tripNotice');
+  assert.equal(M.openMakeups(s).length, 1);
+  M.scheduleMakeup(s, T1, dl.id, { date: '2026-10-21', time: '16:00', len: 60 });
+  M.setMakeupWaived(s, T1, dl.id, true);
+  assert.equal(M.openMakeups(s).length, 0);
+  assert.ok(!M.getDay(s, '2026-10-21').lessons.some((l) => l.makeupFor), 'the date that was set comes off');
+  const [m2] = M.frameSummary(s, '2026-10-01', '2026-10-31', '2026-10-31');
+  assert.equal(m2.preWaived, 1);
+  assert.equal(m2.total, 3);
+  M.setMakeupWaived(s, T1, dl.id, false);
+  assert.equal(M.openMakeups(s).length, 1, 'can be brought back');
+});
+
+test('private lessons: "no charge" is neither owed nor paid', () => {
+  const { s, ids } = setup();
+  const st = M.studentById(s, ids.david);
+  st.frame = 'private';
+  st.price = 100;
+  const [rv] = review(s, 'דוד הגיע');
+  M.applyReview(s, rv);
+  const l = M.getDay(s, TUE).lessons.find((x) => x.studentId === ids.david);
+  assert.equal(M.unpaidByStudent(s, TUE).length, 1);
+  M.setPayState(l, 'nocharge');
+  assert.equal(M.unpaidByStudent(s, TUE).length, 0);
+  const p = M.paymentSummary(s, 'private', '2026-10-01', '2026-10-31', '2026-10-31');
+  assert.deepEqual([p.paid, p.unpaid, p.noCharge], [0, 0, 1]);
+  assert.equal(M.nextPayState(l), 'unpaid');
+  M.setPayState(l, 'paid');
+  assert.equal(l.noCharge, false);
+  assert.equal(M.payState(l), 'paid');
+});
+
+test('"no charge" private lessons are left out of the hours to bill', () => {
+  const { s, ids } = setup();
+  const st = M.studentById(s, ids.david);
+  st.frame = 'private';
+  const [rv] = review(s, 'דוד הגיע');
+  M.applyReview(s, rv);
+  const l = M.getDay(s, TUE).lessons.find((x) => x.studentId === ids.david);
+  M.setPayState(l, 'nocharge');
+  const priv = M.frameSummary(s, TUE, TUE, TUE).find((r) => r.frame.id === 'private');
+  assert.equal(priv.total, 0);
+  assert.equal(priv.free, 1);
+});

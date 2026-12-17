@@ -6,6 +6,7 @@ import * as M from './model.js';
 import { el, openSheet, editLesson, editActivity, pickStudent, toast, callLinks } from './ui.js';
 import { payButton } from './payments.js';
 import { makeupLabel } from './makeups.js';
+import { askDayOff } from './dayoff.js';
 
 export function reportDay(app, date, { onSaved, extraAction } = {}) {
   const s = app.state;
@@ -21,6 +22,7 @@ export function reportDay(app, date, { onSaved, extraAction } = {}) {
       <button type="button" class="btn small" data-rest>כל השאר הגיעו</button>
       <button type="button" class="btn small ghost" data-add>+ שיעור</button>
     </div>
+    ${day.holiday ? '' : '<button type="button" class="btn small ghost" data-dayoff style="margin-top:10px">🚫 לא היו לימודים ביום הזה (בחירות, יום ספורט…)</button>'}
     <label class="field" style="margin-top:12px"><span>הארות ושינויים</span><input class="input" data-remark value="${e(remark)}" placeholder="יופיע בעמודה האחרונה בטבלה"></label>
   </div>`);
   const list = body.querySelector('[data-list]');
@@ -55,7 +57,7 @@ export function reportDay(app, date, { onSaved, extraAction } = {}) {
     const l = lessons[Number(card.dataset.i)];
     const b = ev.target.closest('button');
     if (b && b.dataset.pay != null) {
-      M.setPaidFields(l, !l.paid);
+      M.setPayState(l, M.nextPayState(l));
       render();
     } else if (b && b.dataset.status) {
       l.status = l.status === b.dataset.status ? null : b.dataset.status;
@@ -103,6 +105,12 @@ export function reportDay(app, date, { onSaved, extraAction } = {}) {
     onActivity: () => editActivity(s, { date, time: M.nextFreeTime(s, date, lessons), onSave: (l) => { lessons.push(l); render(); } }),
   }));
 
+  let sheetRef = null;
+  body.querySelector('[data-dayoff]')?.addEventListener('click', async () => {
+    sheetRef?.close(); // what was typed here is not needed: the whole day comes off
+    if (await askDayOff(app, date)) onSaved && onSaved();
+  });
+
   const actions = [{
     label: 'שמור', cls: 'primary', grow: true, onClick: (close) => {
       lessons.forEach((l) => { l.summary = (l.summary || '').trim(); });
@@ -119,5 +127,6 @@ export function reportDay(app, date, { onSaved, extraAction } = {}) {
   }];
   if (extraAction) actions.push({ label: extraAction.label, cls: 'ghost', onClick: (close) => { close(); extraAction.onClick(); } });
   actions.push({ label: 'ביטול', cls: 'ghost' });
-  return openSheet({ title: `דיווח · ${fmtDay(date)}`, body, actions });
+  sheetRef = openSheet({ title: `דיווח · ${fmtDay(date)}`, body, actions });
+  return sheetRef;
 }

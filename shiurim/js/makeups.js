@@ -10,6 +10,7 @@ const whenText = (w) => `${fmtDay(w.date)} ב-${w.time}`;
 // The short line shown on the cancelled lesson: "להשלמה" / "השלמה נקבעה ל…" / "הושלם ✓".
 export function makeupLabel(info) {
   if (!info) return '';
+  if (info.state === 'waived') return 'לא תהיה השלמה';
   if (info.state === 'done') return info.when ? `הושלם ✓ (${fmtDate(info.when.date)})` : 'הושלם ✓';
   if (info.state === 'scheduled') return info.missed ? `ההשלמה ב-${fmtDate(info.when.date)} לא התקיימה` : `השלמה נקבעה ל${whenText(info.when)}`;
   return 'עוד לא נקבעה השלמה';
@@ -25,7 +26,7 @@ export function openMakeup(app, date, lessonId, { onDone, prompt = false, onClos
   const defDate = info.when?.date || (todayISO() > date ? todayISO() : addDays(date, 1));
   const defTime = info.when?.time || slot?.time || l.time;
   const body = el(`<div>
-    ${prompt ? '<p style="margin:-4px 0 8px;font-size:16px">מתי תהיה ההשלמה? אפשר לקבוע עכשיו, או אחר כך מדף הבית ("שיעורים להשלמה").</p>' : ''}
+    ${prompt ? '<p style="margin:-4px 0 8px;font-size:16px">מתי תהיה ההשלמה? אפשר לקבוע עכשיו, אחר כך מדף הבית ("שיעורים להשלמה"), או לסמן שלא תהיה השלמה.</p>' : ''}
     <p class="muted" style="margin:-6px 0 10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
       <span class="grow">השיעור של ${e(fmtDay(date))} ב-${e(l.time)} בוטל (טיול / אילוץ מערכת, הודיעו מראש).</span>${callLinks(st)}</p>
     <div class="banner" style="margin:0 0 12px">${e(makeupLabel(info))}</div>
@@ -47,6 +48,12 @@ export function openMakeup(app, date, lessonId, { onDone, prompt = false, onClos
       done(`ההשלמה נקבעה ל${fmtDay(d)} ב-${t} ✓`);
     },
   }];
+  if (info.state === 'open' || info.state === 'scheduled') {
+    actions.push({ label: '🚫 לא תהיה השלמה', cls: '', onClick: (close) => { M.setMakeupWaived(s, date, lessonId, true); close(); done('סומן: לא תהיה השלמה. השיעור לא נספר ✓'); } });
+  }
+  if (info.state === 'waived') {
+    actions.push({ label: 'בכל זאת אשלים', cls: '', onClick: (close) => { M.setMakeupWaived(s, date, lessonId, false); close(); done('חזר לרשימת ההשלמות'); } });
+  }
   if (info.state === 'done' && info.manual) {
     actions.push({ label: 'עוד לא הושלם', cls: '', onClick: (close) => { M.setMakeupDone(s, date, lessonId, false); close(); done('סומן שעוד לא הושלם'); } });
   } else if (info.state !== 'done') {
@@ -56,7 +63,20 @@ export function openMakeup(app, date, lessonId, { onDone, prompt = false, onClos
     actions.push({ label: 'בטל מועד', cls: 'ghost danger', onClick: (close) => { M.cancelMakeup(s, date, lessonId); close(); done('המועד בוטל, השיעור חזר לרשימת ההשלמות'); } });
   }
   actions.push({ label: prompt ? 'אחר כך' : 'סגור', cls: 'ghost' });
-  return openSheet({ title: `📅 השלמה · ${M.lessonName(s, l)}`, body, actions, onClose: onClosed });
+  // The main button and "close" stay at the bottom; the other choices sit in the sheet, so nothing is cramped.
+  const side = actions.filter((a, i) => i > 0 && a.cls !== 'ghost');
+  const foot = actions.filter((a) => !side.includes(a));
+  if (side.length) {
+    const row = el('<div class="row-actions" style="margin-top:12px"></div>');
+    for (const a of side) {
+      const b = el(`<button type="button" class="btn ${a.cls || ''}">${e(a.label)}</button>`);
+      b.addEventListener('click', () => a.onClick(() => sheet.close()));
+      row.appendChild(b);
+    }
+    body.appendChild(row);
+  }
+  const sheet = openSheet({ title: `📅 השלמה · ${M.lessonName(s, l)}`, body, actions: foot, onClose: onClosed });
+  return sheet;
 }
 
 // Right after a lesson is marked "trip / constraint, announced in advance": ask when the make-up will be,

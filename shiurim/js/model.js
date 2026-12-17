@@ -232,8 +232,10 @@ export function regularOn(state, date) {
     .map((st) => st.id);
 }
 
-// "Cancel this day": no lessons, and the day shows as "בוטל" in the holidays/absences column.
+// "Cancel this day": no lessons, and the day shows as "בוטל" (or the reason) in the holidays column.
+// A make-up already set for a lesson of this day isn't needed any more, so it comes off too.
 export function cancelDay(state, date, label = 'בוטל') {
+  for (const l of state.days[date]?.lessons || []) if (l.status === 'tripNotice') cancelMakeup(state, date, l.id);
   setDayLessons(state, date, []);
   state.holidayOverride = state.holidayOverride || {};
   state.holidayOverride[date] = label;
@@ -246,7 +248,7 @@ export function cancelDay(state, date, label = 'בוטל') {
 // when the school didn't say in advance (he came and the hour was his); when told in advance, the lesson is taken
 // off the day and made up later. Holidays are left out; a lesson reported on a holiday counts.
 export function frameSummary(state, from, to, today = todayISO()) {
-  const blank = () => ({ came: 0, cameMin: 0, absent: 0, absentMin: 0, act: 0, actMin: 0, sys: 0, sysMin: 0, pre: 0, preMin: 0, preDone: 0, open: 0, openMin: 0, openPast: 0, openPastMin: 0, openAhead: 0, openAheadMin: 0 });
+  const blank = () => ({ came: 0, cameMin: 0, absent: 0, absentMin: 0, act: 0, actMin: 0, sys: 0, sysMin: 0, pre: 0, preMin: 0, preDone: 0, preWaived: 0, free: 0, freeMin: 0, open: 0, openMin: 0, openPast: 0, openPastMin: 0, openAhead: 0, openAheadMin: 0 });
   const out = new Map(state.frames.map((f) => [f.id, { frame: f, ...blank() }]));
   const other = { frame: { id: '', name: 'בלי מסגרת' }, ...blank() };
   for (const d of yearDates(state, from, to)) {
@@ -255,9 +257,13 @@ export function frameSummary(state, from, to, today = todayISO()) {
       const bucket = (fr && out.get(fr)) || other;
       const len = Number(l.len) || 0;
       if (l.status === 'trip') { bucket.sys++; bucket.sysMin += len; continue; }
+      // A private lesson marked "no charge" (justified): no money is asked for it, so it is left out.
+      if (l.noCharge && !l.paid && l.status) { bucket.free++; bucket.freeMin += len; continue; }
       if (l.status === 'tripNotice') {
         bucket.pre++; bucket.preMin += len;
-        if (makeupInfo(state, d, l)?.state === 'done') bucket.preDone++;
+        const mk = makeupInfo(state, d, l)?.state;
+        if (mk === 'done') bucket.preDone++;
+        if (mk === 'waived') bucket.preWaived++;
         continue;
       }
       if (l.activity) {
@@ -271,7 +277,7 @@ export function frameSummary(state, from, to, today = todayISO()) {
     }
   }
   const rows = [...out.values()];
-  if (other.came + other.absent + other.act + other.sys + other.pre + other.open) rows.push(other);
+  if (other.came + other.absent + other.act + other.sys + other.pre + other.free + other.open) rows.push(other);
   return rows.map((r) => ({ ...r, total: r.came + r.absent + r.act + r.sys, totalMin: r.cameMin + r.absentMin + r.actMin + r.sysMin }));
 }
 
@@ -601,6 +607,7 @@ function findMakeup(state, date, l) {
 
 export function makeupInfo(state, date, l) {
   if (!l || l.status !== 'tripNotice') return null;
+  if (l.makeupWaived) return { state: 'waived' }; // decided: no make-up for this one
   if (l.makeupDone) return { state: 'done', manual: true };
   {
     const found = findMakeup(state, date, l);
@@ -620,7 +627,7 @@ export function openMakeups(state) {
   for (const [date, rec] of Object.entries(state.days)) {
     for (const l of rec.lessons || []) {
       const info = makeupInfo(state, date, l);
-      if (info && info.state !== 'done') out.push({ date, l, info });
+      if (info && (info.state === 'open' || info.state === 'scheduled')) out.push({ date, l, info });
     }
   }
   return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : byTime(a.l, b.l)));
@@ -654,6 +661,14 @@ export function cancelMakeup(state, date, lessonId) {
   return orig;
 }
 
+// "No make-up for this one": off the list for good (a make-up date already set comes off too).
+export function setMakeupWaived(state, date, lessonId, waived) {
+  const orig = updateLesson(state, date, lessonId, {});
+  if (!orig) return null;
+  if (waived) { dropMakeupLesson(state, date, orig); orig.makeupWaived = true; delete orig.makeupDone; } else delete orig.makeupWaived;
+  return orig;
+}
+
 export function setMakeupDone(state, date, lessonId, done) {
   const orig = updateLesson(state, date, lessonId, {});
   if (!orig) return null;
@@ -677,12 +692,23 @@ export function paysPerLesson(state, l) {
 }
 
 export function owes(state, l) {
-  return paysPerLesson(state, l) && countsAsCame(state, l.status) && !l.paid;
+  return paysPerLesson(state, l) && countsAsCame(state, l.status) && !l.paid && !l.noCharge;
 }
+
+// A private lesson's payment: 'paid', 'unpaid', or 'nocharge' (justified, no money asked for it).
+export const payState = (l) => (l.paid ? 'paid' : l.noCharge ? 'nocharge' : 'unpaid');
+export function setPayState(l, st, today = todayISO()) {
+  setPaidFields(l, st === 'paid', today);
+  l.noCharge = st === 'nocharge';
+  return l;
+}
+// The chip on a lesson card: not paid → paid → no charge → not paid.
+export const nextPayState = (l) => ({ unpaid: 'paid', paid: 'nocharge', nocharge: 'unpaid' })[payState(l)];
 
 export function setPaidFields(l, paid, today = todayISO()) {
   // "false" rather than removing the field, so editors that copy fields over (Object.assign) carry it.
   if (paid) { l.paid = true; l.paidOn = l.paidOn || today; } else { l.paid = false; l.paidOn = null; }
+  if (l.noCharge) l.noCharge = false;
   return l;
 }
 
@@ -742,12 +768,13 @@ export function markMonthPaid(state, studentId, ym, today = todayISO()) {
 
 // Paid / not paid in a range, for the month summary of a per-lesson frame.
 export function paymentSummary(state, frameId, from, to, today = todayISO()) {
-  const r = { paid: 0, unpaid: 0, amountPaid: 0, amountUnpaid: 0, priced: true };
+  const r = { paid: 0, unpaid: 0, noCharge: 0, amountPaid: 0, amountUnpaid: 0, priced: true };
   for (const [date, rec] of Object.entries(state.days)) {
     if (date < from || date > to || date > today) continue;
     for (const l of rec.lessons || []) {
       if (!paysPerLesson(state, l) || lessonFrame(state, l) !== frameId) continue;
       if (!countsAsCame(state, l.status) && !l.paid) continue;
+      if (l.noCharge && !l.paid) { r.noCharge++; continue; }
       const price = Number(studentById(state, l.studentId)?.price) || 0;
       if (!price) r.priced = false;
       if (l.paid) { r.paid++; r.amountPaid += price; } else { r.unpaid++; r.amountUnpaid += price; }
@@ -784,7 +811,7 @@ export function hoursSummary(state, from, to) {
   let total = 0;
   for (const d of yearDates(state, from, to)) {
     for (const l of getDay(state, d).lessons) {
-      if (!countsAsCame(state, l.status)) continue;
+      if (!countsAsCame(state, l.status) || (l.noCharge && !l.paid)) continue;
       total += Number(l.len);
       const k = l.studentId || 'name:' + (l.name || '');
       const cur = per.get(k) || { name: lessonName(state, l), minutes: 0, lessons: 0 };

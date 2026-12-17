@@ -161,7 +161,7 @@ export async function buildWorkbook(s, { from, to, frame = 'yeshiva', names = fa
   sum.addRow(['הסה"כ כולל רק מה שדווח: שיעורים (הגיע / לא הגיע), פעילויות בלי תלמיד, ושיעורים שבוטלו בגלל טיול / אילוץ מערכת שלא הודיעו עליו מראש. אילוץ שהודיעו עליו מראש, שיעורים שלא דווחו וימי חג לא נכללים.']).font = { color: { argb: 'FF6B7280' } };
   sum.addRow([]);
 
-  const frames = M.frameSummary(s, from, to).filter((r) => (!frame || r.frame.id === frame) && (r.total || r.open || r.pre));
+  const frames = M.frameSummary(s, from, to).filter((r) => (!frame || r.frame.id === frame) && (r.total || r.open || r.pre || r.free));
   const fh = sum.addRow(['מסגרת', 'הגיעו (שעות)', 'הגיעו (שיעורים)', 'לא הגיעו (שעות)', 'לא הגיעו (שיעורים)', 'פעילויות בלי תלמיד (שעות)', 'אילוצי מערכת בלי הודעה מראש (שעות)', 'סה"כ שדווח (שעות)']);
   fh.font = { bold: true };
   fh.alignment = { wrapText: true, vertical: 'middle' };
@@ -177,10 +177,14 @@ export async function buildWorkbook(s, { from, to, frame = 'yeshiva', names = fa
   const openPast = frames.reduce((a, r) => ({ n: a.n + r.openPast, m: a.m + r.openPastMin }), { n: 0, m: 0 });
   const openAhead = frames.reduce((a, r) => ({ n: a.n + r.openAhead, m: a.m + r.openAheadMin }), { n: 0, m: 0 });
   const pre = frames.reduce((a, r) => ({ n: a.n + r.pre, m: a.m + r.preMin }), { n: 0, m: 0 });
-  if (openPast.n || openAhead.n || pre.n) {
+  const free = frames.reduce((a, r) => ({ n: a.n + r.free, m: a.m + r.freeMin }), { n: 0, m: 0 });
+  const offDays = Object.entries(s.holidayOverride || {}).filter(([d, why]) => why && d >= from && d <= to).sort();
+  if (openPast.n || openAhead.n || pre.n || free.n || offDays.length) {
     sum.addRow([]);
     sum.addRow(['לא נכלל בסה"כ']).font = { bold: true, color: { argb: 'FF6B7280' } };
     if (pre.n) sum.addRow(['טיול / אילוץ מערכת שהודיעו מראש (להשלמה)', hrs(pre.m), pre.n]).font = { color: { argb: 'FF6B7280' } };
+    if (free.n) sum.addRow(['לא לחייב (מוצדק)', hrs(free.m), free.n]).font = { color: { argb: 'FF6B7280' } };
+    for (const [d, why] of offDays) sum.addRow([`יום בלי לימודים: ${why}`, fmtDateFull(d)]).font = { color: { argb: 'FF6B7280' } };
     if (openPast.n) sum.addRow(['ימים שעברו ולא דווחו', hrs(openPast.m), openPast.n]).font = { color: { argb: 'FF6B7280' } };
     if (openAhead.n) sum.addRow(['מתוכנן, עוד לא התקיים', hrs(openAhead.m), openAhead.n]).font = { color: { argb: 'FF6B7280' } };
   }
@@ -196,6 +200,7 @@ export async function buildWorkbook(s, { from, to, frame = 'yeshiva', names = fa
   for (const d of dates) {
     for (const l of M.getDay(s, d).lessons.filter((x) => frameOk(s, x, frame))) {
       if (l.status === 'trip' || l.status === 'tripNotice') { counts[l.status] = (counts[l.status] || 0) + 1; continue; }
+      if (l.noCharge && !l.paid && l.status) continue; // "no charge": listed apart above, not billed
       if (l.activity) { acts.push({ d, l }); continue; }
       const k = l.studentId || 'n:' + l.name;
       const cur = per.get(k) || { name: M.lessonName(s, l), came: 0, min: 0, absent: 0, open: 0 };

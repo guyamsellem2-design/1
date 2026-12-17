@@ -203,15 +203,15 @@ function renderMonth(app, root, anchor, titleEl) {
     const h = m / 60;
     return (Math.round(h * 100) / 100).toString();
   };
-  const rows = M.frameSummary(s, first, last).filter((r) => r.total || r.open || r.pre);
+  const rows = M.frameSummary(s, first, last).filter((r) => r.total || r.open || r.pre || r.free);
   // Private lessons: how many of the lessons that happened were paid.
   const money = (n) => `₪${Math.round(n).toLocaleString('he-IL')}`;
   const payLine = (frameId) => {
     if (!frameId || !M.perLessonFrame(s, frameId)) return '';
     const p = M.paymentSummary(s, frameId, first, last);
-    if (!p.paid && !p.unpaid) return '';
+    if (!p.paid && !p.unpaid && !p.noCharge) return '';
     const amt = (n) => (p.priced && n ? ` · ${money(n)}` : '');
-    return `<div class="ms-pay"><span>💰 שולם: <b>${p.paid}</b>${amt(p.amountPaid)}</span><span class="${p.unpaid ? 'ms-pay-due' : ''}">עוד לא שולם: <b>${p.unpaid}</b>${amt(p.amountUnpaid)}</span></div>`;
+    return `<div class="ms-pay"><span>💰 שולם: <b>${p.paid}</b>${amt(p.amountPaid)}</span><span class="${p.unpaid ? 'ms-pay-due' : ''}">עוד לא שולם: <b>${p.unpaid}</b>${amt(p.amountUnpaid)}</span>${p.noCharge ? `<span>🚫 לא לחייב: <b>${p.noCharge}</b></span>` : ''}</div>`;
   };
   const cameSt = M.statusById(s, 'came');
   const sysSt = M.statusById(s, 'trip');
@@ -227,10 +227,15 @@ function renderMonth(app, root, anchor, titleEl) {
       ${r.act ? line(`<span class="dot-c" style="background:${e(M.ACTIVITY_STATUS.bg)};border:1px solid ${e(M.ACTIVITY_STATUS.fg)}"></span> פעילויות בלי תלמיד`, r.act, r.actMin, '', 'פעילות אחת', 'פעילויות') : ''}
       ${r.sys ? line(`<span class="dot-c" style="background:${e(sysSt?.bg || '#753800')}"></span> אילוצי מערכת בלי הודעה מראש`, r.sys, r.sysMin) : ''}
       ${line('<b style="color:var(--ink)">סה״כ שדווח</b>', r.total, r.totalMin, 'ms-total', 'רשומה אחת', 'רשומות')}
+      ${(() => {
+        const n = r.came + r.absent + r.sys;
+        return n || r.act ? `<div class="ms-bill">📄 לדרישת התשלום: <b>${n === 1 ? 'שיעור אחד' : `${n} שיעורים`}</b>${r.act ? ` + ${r.act === 1 ? 'פעילות אחת' : `${r.act} פעילויות`}` : ''} · ${hrs(r.totalMin)} שעות</div>` : '';
+      })()}
       ${payLine(r.frame.id)}
-      ${r.open || r.pre ? `<div class="ms-open">
+      ${r.open || r.pre || r.free ? `<div class="ms-open">
         <div class="ms-open-title">לא נכלל בסה״כ</div>
-        ${r.pre ? line(`<span class="dot-c" style="background:${e(preSt?.bg || '#F1E4D6')};border:1px solid ${e(preSt?.fg || '#6B3A10')}"></span> אילוצי מערכת שהודיעו מראש${r.preDone ? ` (${r.preDone === r.pre ? 'כולם הושלמו' : `${r.preDone} הושלמו`})` : ' (להשלמה)'}`, r.pre, r.preMin) : ''}
+        ${r.free ? line('<span class="dot-c" style="background:#F3F4F6;border:1px solid #9CA3AF"></span> 🚫 לא לחייב (מוצדק)', r.free, r.freeMin) : ''}
+        ${r.pre ? line(`<span class="dot-c" style="background:${e(preSt?.bg || '#F1E4D6')};border:1px solid ${e(preSt?.fg || '#6B3A10')}"></span> אילוצי מערכת שהודיעו מראש${(() => { const left = r.pre - r.preDone - r.preWaived; const bits = []; if (r.preDone) bits.push(`${r.preDone} הושלמו`); if (r.preWaived) bits.push(`${r.preWaived} בלי השלמה`); if (left) bits.push(`${left} להשלמה`); return bits.length ? ` (${bits.join(' · ')})` : ''; })()}`, r.pre, r.preMin) : ''}
         ${r.openPast ? line('<span class="dot-c" style="border:1px dashed #B7791F"></span> ימים שעברו ולא דווחו', r.openPast, r.openPastMin) : ''}
         ${r.openAhead ? line('<span class="dot-c" style="border:1px dashed var(--ink-3)"></span> מתוכנן עד סוף החודש', r.openAhead, r.openAheadMin) : ''}
       </div>` : ''}
@@ -240,6 +245,9 @@ function renderMonth(app, root, anchor, titleEl) {
     const sum = rows.reduce((acc, r) => ({ came: acc.came + r.came, cameMin: acc.cameMin + r.cameMin, absent: acc.absent + r.absent, absentMin: acc.absentMin + r.absentMin, act: acc.act + r.act, actMin: acc.actMin + r.actMin, sys: acc.sys + r.sys, sysMin: acc.sysMin + r.sysMin, total: acc.total + r.total, totalMin: acc.totalMin + r.totalMin }), { came: 0, cameMin: 0, absent: 0, absentMin: 0, act: 0, actMin: 0, sys: 0, sysMin: 0, total: 0, totalMin: 0 });
     box.appendChild(el(`<div class="ms-card"><h4>כל המסגרות</h4>${line('הגיעו', sum.came, sum.cameMin)}${line('לא הגיעו', sum.absent, sum.absentMin)}${sum.act ? line('פעילויות בלי תלמיד', sum.act, sum.actMin, '', 'פעילות אחת', 'פעילויות') : ''}${sum.sys ? line('אילוצי מערכת בלי הודעה מראש', sum.sys, sum.sysMin) : ''}${line('<b style="color:var(--ink)">סה״כ שדווח</b>', sum.total, sum.totalMin, 'ms-total', 'רשומה אחת', 'רשומות')}</div>`));
   }
+  // Days marked "no studies" this month (elections, a sports day…): listed, never counted.
+  const off = Object.entries(s.holidayOverride || {}).filter(([d, why]) => why && d >= first && d <= last).sort();
+  if (off.length) box.appendChild(el(`<div class="ms-off">🚫 ימים בלי לימודים (לא נספרים): ${off.map(([d, why]) => `${e(fmtDate(d))} ${e(why)}`).join(' · ')}</div>`));
   box.appendChild(el('<p class="hint" style="margin:0 4px">הסה״כ כולל רק מה שדווח: שיעורים (הגיע / לא הגיע), פעילויות בלי תלמיד, וטיול / אילוץ מערכת שלא הודיעו עליו מראש. טיול / אילוץ שהודיעו עליו מראש מופיע בנפרד, להשלמה, ולא נספר. שיעורים שעוד לא דווחו וימי חג לא נכללים. יום שלא היו בו לימודים (למשל בחירות) כדאי לבטל מדף הבית, בהחלקה ימינה, כדי שלא יישאר ברשימה.</p>'));
   root.appendChild(box);
 }

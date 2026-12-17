@@ -1,7 +1,7 @@
 // Shared UI pieces: bottom sheets, toasts, status chips and the lesson editor.
 
 import { escapeHtml as e, toMin, endTime, fmtDay, telHref } from './util.js';
-import { statusById, activeStudents, lessonName, studentById, newActivity, ACTIVITY_IDEAS, paysPerLesson, setPaidFields } from './model.js';
+import { statusById, activeStudents, lessonName, studentById, newActivity, ACTIVITY_IDEAS, paysPerLesson, setPayState, payState } from './model.js';
 
 export function el(html) {
   const t = document.createElement('template');
@@ -193,7 +193,7 @@ export function editLesson(state, { date, lesson, title, onSave, onDelete, allow
       ${l.makeupFor ? `<p class="hint" style="margin:6px 2px 0">📅 שיעור השלמה לשיעור של ${e(fmtDay(l.makeupFor.date))}</p>` : ''}
       ${lesson.status === 'tripNotice' ? '<p class="hint" style="margin:6px 2px 0">📅 שיעור להשלמה: את המועד קובעים (או מסמנים שכבר הושלם) בדף הבית, ב"שיעורים להשלמה".</p>' : ''}</div>
     ${paysPerLesson(state, l) ? `<div class="field"><span>תשלום</span><div class="seg" data-paidseg>
-      <button type="button" data-paid="1" aria-pressed="${!!l.paid}">💰 שולם</button><button type="button" data-paid="0" aria-pressed="${!l.paid}">עוד לא</button></div></div>` : ''}
+      <button type="button" data-paid="paid" aria-pressed="${payState(l) === 'paid'}">💰 שולם</button><button type="button" data-paid="unpaid" aria-pressed="${payState(l) === 'unpaid'}">עוד לא</button><button type="button" data-paid="nocharge" aria-pressed="${payState(l) === 'nocharge'}">🚫 לא לחייב (מוצדק)</button></div></div>` : ''}
     <label class="field"><span>מה עשינו (סיכום)</span><textarea class="input" name="summary" rows="2">${e(l.summary || '')}</textarea></label>
     <div class="field"><span>משימות לי</span><div data-tasks></div>
       <button type="button" class="btn small ghost" data-addtask>+ משימה</button></div>
@@ -259,8 +259,8 @@ export function editLesson(state, { date, lesson, title, onSave, onDelete, allow
       });
     }
     if (b.dataset.paid != null) {
-      setPaidFields(l, b.dataset.paid === '1');
-      body.querySelectorAll('[data-paidseg] button').forEach((x) => x.setAttribute('aria-pressed', (x.dataset.paid === '1') === !!l.paid));
+      setPayState(l, b.dataset.paid);
+      body.querySelectorAll('[data-paidseg] button').forEach((x) => x.setAttribute('aria-pressed', x.dataset.paid === payState(l)));
     }
     if (b.dataset.addtask != null) {
       l.tasks.push({ text: '', done: false });

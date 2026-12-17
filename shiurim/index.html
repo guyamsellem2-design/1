@@ -153,7 +153,8 @@ textarea.write::placeholder { color: var(--ink-3); }
 .line .mark.q { color: var(--warn-ink); }
 .line .time { font-variant-numeric: tabular-nums; color: var(--ink-2); direction: ltr; text-align: end; }
 .line .name { font-weight: 700; white-space: nowrap; }
-.line .what { min-width: 0; }
+.line .what { min-width: 0; overflow: hidden; }
+.line .what .chip { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 .line .sub { color: var(--ink-2); font-size: 14px; }
 .line.attn { background: var(--warn); border-radius: 8px; }
 .line .choices { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
@@ -353,6 +354,7 @@ a.call { text-decoration: none; }
 .note-text a { word-break: break-all; }
 .links-editor { margin: 6px 0 2px; }
 .pay-chip { border: 1px dashed #B7791F; background: #FFF8E6; color: #7A4B00; border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.pay-chip.off { border: 1px solid #9CA3AF; background: #F3F4F6; color: #4B5563; }
 .pay-chip.on { border: 1px solid #11734B; background: #E3F4EA; color: #11734B; }
 .gig-row .gig-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .gig-row .tag { white-space: nowrap; }
@@ -369,6 +371,8 @@ a.call { text-decoration: none; }
 .mk-open { background: #F1E4D6; color: #6B3A10; white-space: nowrap; }
 .mk-set { background: #E3F4EA; color: #11734B; white-space: nowrap; }
 .pay-tag { background: #FFF1D6; color: #7A4B00; white-space: nowrap; }
+.ms-bill { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: #E6ECF7; color: #1F3B6E; font-size: 15px; }
+.ms-off { margin: 0 4px 10px; padding: 8px 10px; border-radius: 10px; background: var(--paper-2); color: var(--ink-2); font-size: 14px; }
 .ms-pay { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); font-size: 14px; }
 .ms-pay-due { color: #9A5B00; }
 .pay-list li { padding-top: 8px; padding-bottom: 8px; }

@@ -16,6 +16,7 @@ import { renderCalendar } from './calendar.js';
 import { unpaidBox, payButton } from './payments.js';
 import { makeupBox, promptNewMakeups } from './makeups.js';
 import { renderGigs, gigsHomeBox } from './gigs.js';
+import { askDayOff } from './dayoff.js';
 import { initBack } from './back.js';
 
 const app = {
@@ -175,7 +176,7 @@ function renderHome(app, root) {
       if (gaps.length >= 4) break;
     }
     if (gaps.length) {
-      const box = el(`<div><div class="section-title"><span class="grow">ימים שעוד לא סגורים</span><span class="hint" style="font-weight:400">החלקה ימינה = ביטול היום</span></div><ul class="list card swipe-list"></ul></div>`);
+      const box = el(`<div><div class="section-title"><span class="grow">ימים שעוד לא סגורים</span><span class="hint" style="font-weight:400">החלקה ימינה = יום בלי לימודים</span></div><ul class="list card swipe-list"></ul></div>`);
       for (const g of gaps) {
         const li = el(`<li class="swipe-row">
           <button type="button" class="swipe-action" aria-label="ביטול היום ${e(fmtDay(g.d))}">🗑️</button>
@@ -183,10 +184,7 @@ function renderHome(app, root) {
         enableSwipe(li, {
           onOpen: () => app.go('day', { date: g.d }),
           onAction: async () => {
-            if (!await confirmDialog(`לבטל את ${fmtDay(g.d)}? השיעורים של היום הזה יימחקו, והיום יסומן "בוטל" בטבלה. אפשר להחזיר אותו מהטבלה, בעמודת החופשות.`, 'כן, לבטל', true)) return false;
-            M.cancelDay(s, g.d);
-            app.save();
-            toast('היום בוטל');
+            if (!await askDayOff(app, g.d)) return false;
             render();
             return true;
           },
@@ -356,7 +354,7 @@ function renderReview(app, root) {
           return;
         }
         if (b && b.dataset.pay != null) {
-          M.setPaidFields(r, !r.paid);
+          M.setPayState(r, M.nextPayState(r));
           render();
           return;
         }
@@ -599,6 +597,7 @@ function renderDay(app, root) {
   });
   q('[data-more]')?.addEventListener('click', () => {
     const body = el(`<ul class="list card">
+      <li class="tap" data-a="off">🚫 יום בלי לימודים (בחירות, יום ספורט…)</li>
       <li class="tap" data-a="pack">סגור רווחים (כל שיעור מיד אחרי הקודם)</li>
       <li class="tap" data-a="clear" style="color:var(--danger)">נקה את כל היום</li>
       ${day.custom ? '<li class="tap" data-a="reset">החזר את היום למערכת הקבועה</li>' : ''}
@@ -609,6 +608,7 @@ function renderDay(app, root) {
       const a = ev.target.closest('[data-a]')?.dataset.a;
       if (!a) return;
       sh.close();
+      if (a === 'off' && await askDayOff(app, date)) render();
       if (a === 'pack') { M.setDayLessons(s, date, M.repack(day.lessons)); app.save(); render(); }
       if (a === 'clear' && await confirmDialog('לנקות את כל השיעורים מהיום הזה? המערכת הקבועה לא משתנה.', 'נקה', true)) {
         M.setDayLessons(s, date, []); app.save(); render();
