@@ -5,7 +5,7 @@
 
 import { clone, norm } from './util.js';
 
-const GLOBAL_KEYS = ['teacher', 'settings', 'frames', 'statuses', 'holidays', 'holidayOverride'];
+const GLOBAL_KEYS = ['teacher', 'settings', 'frames', 'statuses', 'holidays', 'holidayOverride', 'schoolMarks'];
 
 export function ensureMeta(state) {
   if (!state.sync || typeof state.sync !== 'object') state.sync = {};
@@ -105,7 +105,7 @@ export function mergeStates(localIn, remoteIn) {
 
   // Settings and lists: as one block, newest wins.
   if (rm.globalAt > lm.globalAt) {
-    for (const k of GLOBAL_KEYS) out[k] = remote[k];
+    for (const k of GLOBAL_KEYS) if (remote[k] !== undefined) out[k] = remote[k];
     om.globalAt = rm.globalAt;
   }
 

@@ -17,6 +17,7 @@ import { unpaidBox, payButton } from './payments.js';
 import { makeupBox, promptNewMakeups } from './makeups.js';
 import { renderGigs, gigsHomeBox } from './gigs.js';
 import { askDayOff } from './dayoff.js';
+import { renderSchool, schoolHomeBox, schoolTag, initSchool } from './schoolview.js';
 import { initBack } from './back.js';
 
 const app = {
@@ -45,7 +46,7 @@ window.__app = app; // handy for debugging and tests
 // Where I am in the app (screen, which student / day / week, and how far down), so a refresh or an
 // update reload comes back to the same place. Kept for this session of the app only.
 const PLACE_KEY = 'shiurim.place';
-const PLACE_VIEWS = ['home', 'day', 'table', 'calendar', 'students', 'settings', 'notebook', 'gigs'];
+const PLACE_VIEWS = ['home', 'day', 'table', 'calendar', 'students', 'settings', 'notebook', 'gigs', 'school'];
 const PLACE_PARAMS = ['who', 'mode', 'date', 'q'];
 function rememberPlace() {
   if (!PLACE_VIEWS.includes(app.view)) return;
@@ -72,13 +73,13 @@ function render() {
     : `<b>דיווח שיעורים</b><span>${e(s.teacher.subject || '')}</span>`;
   document.querySelectorAll('#tabs button').forEach((b) => {
     if (b.dataset.view === 'gigs') b.hidden = !s.settings.showGigs;
-    const active = b.dataset.view === app.view || (app.view === 'review' && b.dataset.view === 'home') || (app.view === 'table' && b.dataset.view === 'calendar');
+    const active = b.dataset.view === app.view || (app.view === 'review' && b.dataset.view === 'home') || ((app.view === 'table' || app.view === 'school') && b.dataset.view === 'calendar');
     b.toggleAttribute('aria-current', false);
     if (active) b.setAttribute('aria-current', 'page');
   });
   viewEl.className = app.view === 'table' ? 'wide' : '';
   viewEl.innerHTML = '';
-  const views = { home: renderHome, review: renderReview, day: renderDay, table: renderTable, calendar: renderCalendar, students: renderStudents, settings: renderSettings, notebook: renderNotebook, gigs: renderGigs };
+  const views = { home: renderHome, review: renderReview, day: renderDay, table: renderTable, calendar: renderCalendar, students: renderStudents, settings: renderSettings, notebook: renderNotebook, gigs: renderGigs, school: renderSchool };
   if (app.view === 'gigs' && !s.settings.showGigs) app.view = 'home';
   (views[app.view] || renderHome)(app, viewEl);
 }
@@ -154,7 +155,7 @@ function renderHome(app, root) {
         <span class="mark ${l.status ? '' : 'q'}">${l.status ? '✓' : '·'}</span>
         <span class="time">${e(l.time)}</span>
         <span class="name">${e(M.lessonName(s, l))}</span>
-        <span class="what">${chip(s, l.status)}${l.summary ? ` <span class="sub">${e(l.summary)}</span>` : ''}</span></li>`);
+        <span class="what">${chip(s, l.status)}${l.status ? '' : schoolTag(M.schoolNote(s, d, l.studentId))}${l.summary ? ` <span class="sub">${e(l.summary)}</span>` : ''}</span></li>`);
       li.addEventListener('click', () => editLesson(s, {
         date: d, lesson: l,
         onSave: (nl) => { M.updateLesson(s, d, l.id, nl); app.save(); render(); toast('נשמר ✓'); },
@@ -164,6 +165,10 @@ function renderHome(app, root) {
     box.querySelector('[data-open]').addEventListener('click', () => app.go('day', { date: d }));
     more.appendChild(box);
   }
+
+  // The high school's calendar: lessons in the next weeks that meet a trip or a vacation.
+  const sch = schoolHomeBox(app, render);
+  if (sch) more.appendChild(sch);
 
   // Days that still have lessons without a status (only since the app started being used).
   const firstReported = Object.keys(s.days).filter((k) => (s.days[k].lessons || []).some((l) => l.status)).sort()[0];
@@ -507,7 +512,7 @@ function renderDay(app, root) {
     const li = el(`<li class="tap" data-id="${e(l.id)}">
       ${selecting ? `<input type="checkbox" ${selected.has(l.id) ? 'checked' : ''} aria-label="בחירה">` : '<span class="handle" aria-label="גרירה">☰</span>'}
       <span class="t">${e(timeRange(l))}</span>
-      <span class="n">${e(M.lessonName(s, l))}${sub ? `<small>${e(sub)}</small>` : ''}</span>
+      <span class="n">${e(M.lessonName(s, l))}${sub ? `<small>${e(sub)}</small>` : ''}${l.status ? '' : schoolTag(M.schoolNote(s, date, l.studentId))}</span>
       ${chip(s, l.status)}
     </li>`);
     ul.appendChild(li);
@@ -726,7 +731,9 @@ document.getElementById('tabs').addEventListener('click', (ev) => {
   const b = ev.target.closest('button[data-view]');
   if (!b) return;
   // The calendar tab opens the view used last: week, month or the table.
-  if (b.dataset.view === 'calendar' && getPref('calMode', 'week') === 'table') app.go('table');
+  const mode = getPref('calMode', 'week');
+  if (b.dataset.view === 'calendar' && mode === 'table') app.go('table');
+  else if (b.dataset.view === 'calendar' && mode === 'school' && M.schoolStudents(app.state).length) app.go('school');
   else app.go(b.dataset.view);
 });
 document.getElementById('btnSettings').addEventListener('click', () => app.go('settings'));
@@ -811,13 +818,14 @@ function handleBack() {
         setTimeout(back, 400);
       }
     } else {
-      app.go(['day', 'table', 'calendar', 'students', 'settings', 'notebook', 'gigs'].includes(hashView) ? hashView : 'home');
+      app.go(['day', 'table', 'calendar', 'students', 'settings', 'notebook', 'gigs', 'school'].includes(hashView) ? hashView : 'home');
     }
   }
   initBack({ onBack: handleBack, onArm: () => toast('לחיצה נוספת על "הקודם" תצא מהאפליקציה', 2500) });
   askPersistence();
   paintSync(syncStatus());
   initSync(app);
+  initSchool(app);
   import('./images.js').then((m) => m.uploadPending()).catch(() => {});
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     // Always check for a newer version when the app opens or comes back to the screen.

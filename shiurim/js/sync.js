@@ -35,6 +35,16 @@ function setStatus(s) {
   statusListeners.forEach((fn) => fn(syncStatus()));
 }
 
+// The public "anon" key (made to be in the page): the functions gateway only accepts a key in this form.
+const SB_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVwdWN6Y2N6eWpqc3VlY3p0YXdwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYyMzMzMTksImV4cCI6MjEwMTgwOTMxOX0.edAdg4RtQLq2lZA4Ce23X9LIfNj-29rd4gVerbE3kyY';
+
+// The high school's public calendar, in short form (supabase/functions/school-calendar).
+export async function fetchSchoolCalendar() {
+  const res = await fetch(`${SB_URL}/functions/v1/school-calendar`, { headers: { apikey: SB_ANON, Authorization: `Bearer ${SB_ANON}` } });
+  if (!res.ok) throw new Error(`school-calendar ${res.status}`);
+  return res.json();
+}
+
 export async function rpc(fn, args) {
   const res = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, {
     method: 'POST',

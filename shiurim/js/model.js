@@ -3,6 +3,7 @@
 // the calendar and the export - one source of truth, several views.
 
 import { uid, weekday, toMin, fromMin, addDays, norm, clone, todayISO } from './util.js';
+import { normGrade, schoolEventOn, schoolVacation } from './school.js';
 
 export const DEFAULT_STATUSES = [
   { id: 'came', name: 'הגיע', bg: '#11734B', fg: '#D4EDBC', counts: true },
@@ -47,6 +48,7 @@ export function defaultState() {
     days: {},
     holidays: HOLIDAYS_5787.map((h) => ({ id: uid(), ...h })),
     holidayOverride: {},
+    schoolMarks: {},
     notes: [],
     gigs: [],
     updatedAt: 0,
@@ -88,6 +90,7 @@ export function migrate(s) {
   }
   out.holidays = s.holidays || d.holidays;
   out.holidayOverride = s.holidayOverride || {};
+  out.schoolMarks = s.schoolMarks || {}; // corrections to the high school's calendar, by event
   out.notes = Array.isArray(s.notes) ? s.notes : [];
   out.gigs = Array.isArray(s.gigs) ? s.gigs : [];
   return out;
@@ -206,15 +209,69 @@ export function holidayOn(state, date) {
   return h ? h.name : '';
 }
 
+// ---------- students of the high school ("התיכון הסביבתי") ----------
+// They follow their own school's calendar, by grade, and not the yeshiva's list of holidays.
+// A day marked by hand as "no studies" still applies to everyone.
+
+function offFor(state, date, st, holiday) {
+  if (!st.school) return holiday;
+  return (state.holidayOverride || {})[date] || schoolVacation(normGrade(st.grade), date, state.schoolMarks);
+}
+
+// What the school's calendar says about this student on this date (vacation, away, worth asking), or null.
+export function schoolNote(state, date, studentId) {
+  const st = studentId && studentById(state, studentId);
+  return st && st.school ? schoolEventOn(normGrade(st.grade), date, state.schoolMarks) : null;
+}
+
+export const schoolStudents = (state, date = todayISO()) => activeStudents(state, date).filter((st) => st.school);
+
+// Lesson dates of the school's students that meet something in its calendar, one entry per date and event:
+// { date, ev, people: [{ st, lesson }] } (lesson is null when a vacation already took it off).
+export function schoolClashes(state, from, to) {
+  const students = schoolStudents(state, from);
+  const out = [];
+  if (!students.length) return out;
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const wd = weekday(d);
+    const lessons = state.days[d]?.lessons ? getDay(state, d).lessons : null;
+    const today = new Map();
+    for (const st of students) {
+      const v = slotOn(st, d);
+      const planned = v && Number(v.day) === wd;
+      if (!planned && !lessons) continue;
+      const lesson = (lessons || []).find((l) => l.studentId === st.id) || null;
+      const ev = schoolNote(state, d, st.id);
+      if (!ev || (!planned && !lesson)) continue;
+      if (ev.kind !== 'vac' && lessons && !lesson) continue; // already taken off that day
+      if (!today.has(ev.key)) today.set(ev.key, { date: d, ev, people: [] });
+      today.get(ev.key).people.push({ st, lesson, time: lesson?.time || v?.time || '' });
+    }
+    for (const x of today.values()) x.people.sort((a, b) => (a.time < b.time ? -1 : 1));
+    out.push(...today.values());
+  }
+  return out;
+}
+
+// "Announced in advance" for everyone in an entry whose lesson has no status yet. Returns how many.
+export function markSchoolAway(state, date, studentIds) {
+  let n = 0;
+  for (const l of materialize(state, date).lessons) {
+    if (studentIds.includes(l.studentId) && !l.status) { l.status = 'tripNotice'; n++; }
+  }
+  return n;
+}
+
 // ---------- days ----------
 
 function plannedLessons(state, date) {
-  if (holidayOn(state, date)) return [];
+  const holiday = holidayOn(state, date);
   const wd = weekday(date);
   const out = [];
   for (const st of state.students) {
+    if (holiday && !st.school) continue;
     const v = slotOn(st, date);
-    if (v && Number(v.day) === wd) {
+    if (v && Number(v.day) === wd && !offFor(state, date, st, holiday)) {
       out.push({ id: 'p-' + st.id, studentId: st.id, time: v.time, len: Number(v.len), status: null, summary: '', note: '', tasks: [] });
     }
   }

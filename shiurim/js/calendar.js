@@ -6,23 +6,26 @@ import * as M from './model.js';
 import { el, editLesson, editActivity, toast, pickStudent } from './ui.js';
 import { reportDay } from './report.js';
 import { getPref, setPref } from './store.js';
+import { schoolIcon } from './schoolview.js';
 
 const PPM = 1.15; // pixels per minute
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
 
-// The calendar tab has three views: week, month and the table (the yeshiva's sheet). The last one used
+// The calendar tab has three views: week, month and the table (the yeshiva's sheet), and a separate page
+// for the high school's own calendar when some students belong to it. The last one used
 // is remembered, so the tab opens where you left it.
 export function calendarViews(app, current, { date } = {}) {
   const box = el(`<div class="seg cal-views" style="justify-content:center;margin-bottom:10px">
     <button data-mode="week" aria-pressed="${current === 'week'}">שבוע</button>
     <button data-mode="month" aria-pressed="${current === 'month'}">חודש</button>
     <button data-mode="table" aria-pressed="${current === 'table'}">▦ טבלה</button>
+    ${current === 'school' || M.schoolStudents(app.state).length ? `<button data-mode="school" aria-pressed="${current === 'school'}">🌿 סביבתי</button>` : ''}
   </div>`);
   box.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
     const m = b.dataset.mode;
     if (m === current) return;
     setPref('calMode', m);
-    if (m === 'table') app.go('table');
+    if (m === 'table' || m === 'school') app.go(m);
     else app.go('calendar', { mode: m, ...(date ? { date } : {}) });
   }));
   return box;
@@ -31,7 +34,7 @@ export function calendarViews(app, current, { date } = {}) {
 export function renderCalendar(app, root) {
   const s = app.state;
   const saved = getPref('calMode', 'week');
-  const mode = app.params.mode || (saved === 'table' ? 'week' : saved);
+  const mode = app.params.mode || (saved === 'table' || saved === 'school' ? 'week' : saved);
   const anchor = app.params.date || todayISO();
   const head = el(`<div>
     <div data-views></div>
@@ -110,7 +113,7 @@ function renderWeek(app, root, anchor, titleEl) {
     for (const l of day.lessons) {
       const st = l.status && M.statusById(s, l.status);
       const blk = el(`<div class="blk ${st ? '' : 'plain'}" data-id="${e(l.id)}" style="top:${(toMin(l.time) - start) * PPM}px;height:${Math.max(18, Number(l.len) * PPM - 2)}px;${st ? `background:${e(st.bg)};color:${e(st.fg)}` : ''}">
-        <b>${e(M.lessonName(s, l))}</b><span dir="ltr">${e(l.time)}</span>${st && Number(l.len) >= 40 ? `<div>${e(st.name)}</div>` : ''}</div>`);
+        <b>${schoolIcon(M.schoolNote(s, d, l.studentId))}${e(M.lessonName(s, l))}</b><span dir="ltr">${e(l.time)}</span>${st && Number(l.len) >= 40 ? `<div>${e(st.name)}</div>` : ''}</div>`);
       lane.appendChild(blk);
       enableBlockDrag(blk, {
         onTap: () => editLesson(s, { date: d, lesson: l, onSave: (nl) => { M.updateLesson(s, d, l.id, nl); app.save(); app.render(); }, onDelete: () => { M.removeLessons(s, d, [l.id]); app.save(); app.render(); } }),

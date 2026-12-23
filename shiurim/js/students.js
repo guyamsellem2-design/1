@@ -4,6 +4,7 @@ import { escapeHtml as e, DAY_NAMES, todayISO, fmtDate, fmtDay, norm, toMin, tel
 import * as M from './model.js';
 import { el, toast, openSheet, confirmDialog, chip, lenLabel, callLinks } from './ui.js';
 import { openPayments, owedLabel } from './payments.js';
+import { SCHOOL, normGrade } from './school.js';
 
 export function renderStudents(app, root) {
   const s = app.state;
@@ -99,6 +100,7 @@ export function editStudent(app, student, opts = {}) {
     grade: student?.grade || '',
     noSlot: student ? !v : !!opts.oneTimeOption,
     price: student?.price || '',
+    school: student?.school || '',
   };
   const days = [...new Set([...s.settings.workDays.map(Number), Number(f.day)])].sort();
   const allDays = [0, 1, 2, 3, 4, 5].filter((d) => !days.includes(d));
@@ -115,6 +117,10 @@ export function editStudent(app, student, opts = {}) {
     </div>
     <button type="button" class="btn small ghost" data-addparent ${f.parentPhone2 || f.parentName2 ? 'hidden' : ''} style="margin:-4px 0 12px">+ הורה נוסף</button>
     <label class="field"><span>כיתה</span><input class="input" name="grade" value="${e(f.grade)}" placeholder="למשל: י׳2" autocomplete="off"></label>
+    <div class="field"><span>לפי איזה לוח חופשות</span><div class="seg" data-school>
+      <button type="button" data-v="" aria-pressed="${!f.school}">כמו הישיבה</button>
+      <button type="button" data-v="${SCHOOL.id}" aria-pressed="${f.school === SCHOOL.id}">🌿 ${e(SCHOOL.name)}</button></div></div>
+    <p class="hint" data-schoolhint ${f.school ? '' : 'hidden'} style="margin-top:-6px">החופשות, הטיולים והסדנאות נלקחים מהיומן של התיכון, לפי הכיתה שכתובה למעלה (ט׳ עד י״ב).</p>
     <label class="field"><span>כינויים (איך שאני כותב אותו לפעמים, מופרד בפסיקים)</span><input class="input" name="aliases" value="${e(f.aliases)}" placeholder="למשל: בני, בנימין כ."></label>
     <div class="field"><span>מסגרת</span><div class="seg" data-frame>${s.frames.map((fr) => `<button type="button" data-v="${e(fr.id)}" aria-pressed="${f.frame === fr.id}">${e(fr.name)}</button>`).join('')}</div></div>
     <label class="field" data-pricewrap ${M.perLessonFrame(s, f.frame) ? '' : 'hidden'}><span>מחיר לשיעור ₪ (לא חובה, כדי לראות סכומים)</span><input class="input" type="number" inputmode="numeric" min="0" step="5" name="price" value="${e(f.price)}" placeholder="למשל 150" dir="ltr"></label>
@@ -162,6 +168,7 @@ export function editStudent(app, student, opts = {}) {
     if (!b) return;
     const g = b.parentElement.dataset;
     if ('frame' in g) { f.frame = b.dataset.v; press('frame', f.frame); $('[data-pricewrap]').hidden = !M.perLessonFrame(s, f.frame); }
+    if ('school' in g) { f.school = b.dataset.v; press('school', f.school); $('[data-schoolhint]').hidden = !f.school; }
     if ('kind' in g) {
       f.noSlot = b.dataset.v === 'occasional';
       paintKind();
@@ -203,6 +210,7 @@ export function editStudent(app, student, opts = {}) {
       const parentName2 = $('[name=parentName2]').value.trim();
       const grade = $('[name=grade]').value.trim();
       const price = Number($('[name=price]').value) > 0 ? Number($('[name=price]').value) : null;
+      if (f.school && !normGrade(grade)) { toast('כדי להתאים את הלוח של התיכון צריך לכתוב כיתה: ט, י, יא או יב', 4000); $('[name=grade]').focus(); return; }
       const dupe = s.students.find((x) => x !== student && !x.deleted && norm(x.name) === norm(name));
       if (dupe && isNew && !confirm(`כבר יש תלמיד בשם ${dupe.name}. להוסיף עוד אחד?`)) return;
       let st = student;
@@ -213,8 +221,9 @@ export function editStudent(app, student, opts = {}) {
         if (parentName2) st.parentName2 = parentName2;
         if (price) st.price = price;
         if (f.noSlot) st.len = f.len;
+        if (f.school) st.school = f.school;
       } else {
-        Object.assign(st, { name, aliases, frame: f.frame, notes, phone, parentPhone, parentName, parentPhone2, parentName2, grade, price });
+        Object.assign(st, { name, aliases, frame: f.frame, notes, phone, parentPhone, parentName, parentPhone2, parentName2, grade, price, school: f.school });
         if (f.noSlot) {
           // Occasional from now on: no regular slot from the chosen date; lessons before it stay as they were.
           if (v) M.endSlot(st, $('[name=from]')?.value || today);
