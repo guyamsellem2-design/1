@@ -20,6 +20,21 @@ export function schoolTag(ev, { long = false } = {}) {
   return ` <span class="sch-tag sch-${ev.kind}${long ? ' long' : ''}">${ICON[ev.kind]} ${long && ev.kind === 'maybe' ? 'כדאי לבדוק: ' : ''}${e(S.shortTitle(ev))}${range}</span>`;
 }
 
+const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
+
+// Fills a list with a heading before each month: "ינואר 2027".
+function byMonth(ul, items, dateOf, rowOf) {
+  let last = '';
+  for (const x of items) {
+    const ym = dateOf(x).slice(0, 7);
+    if (ym !== last) {
+      ul.appendChild(el(`<li class="day-sep sch-month"><span class="grow">${MONTHS[Number(ym.slice(5)) - 1]} <span class="hint">${ym.slice(0, 4)}</span></span></li>`));
+      last = ym;
+    }
+    ul.appendChild(rowOf(x));
+  }
+}
+
 const names = (people) => people.map((p) => p.st.name).join(', ');
 const yearEnd = (s) => s.settings.yearEnd;
 
@@ -120,7 +135,7 @@ export function renderSchool(app, root) {
     for (const c of clashes) {
       const x = { ...c, people: c.people.filter((p) => ids.has(p.st.id)) };
       if (!x.people.length) continue;
-      const same = x.ev.kind === 'vac' && rows.find((r) => r.ev.key === x.ev.key); // a long vacation: one row, all its dates
+      const same = x.ev.kind === 'vac' && rows.find((r) => r.ev.key === x.ev.key && r.date.slice(0, 7) === x.date.slice(0, 7)); // a long vacation: one row a month, all its dates
       if (same) same.more = [...(same.more || []), x.date]; else rows.push(x);
     }
     const sec = el(`<section data-grade="${g}"><div class="section-title"><span class="grow">כיתה ${e(S.gradeName(g))} · ${e(mine.map((st) => st.name).join(', '))}</span></div>
@@ -129,15 +144,15 @@ export function renderSchool(app, root) {
       <details class="gig-more"><summary>כל הלוח של שכבה ${e(S.gradeName(g))}</summary><ul class="list card" data-all></ul></details></section>`);
     const ul = sec.querySelector('ul');
     if (!rows.length) ul.appendChild(el('<li class="muted">אין ביומן שום דבר שנופל על יום שיעור עד סוף השנה.</li>'));
-    rows.forEach((x) => ul.appendChild(clashRow(app, x, rerender, { who: x.people.length !== mine.length })));
+    byMonth(ul, rows, (x) => x.date, (x) => clashRow(app, x, rerender, { who: x.people.length !== mine.length }));
     sec.querySelector('details').addEventListener('toggle', (ev) => {
       const all = sec.querySelector('[data-all]');
       if (!ev.target.open || all.childElementCount) return;
-      for (const evn of S.gradeEvents(g, s.schoolMarks).filter((x) => x.e >= today)) {
+      byMonth(all, S.gradeEvents(g, s.schoolMarks).filter((x) => x.e >= today), (x) => (x.s < today ? today : x.s), (evn) => {
         const li = el(`<li class="sch-row tap"><span class="d">${e(fmtDate(evn.s))}<small>${evn.e > evn.s ? `עד ${e(fmtDate(evn.e))}` : e(DAY_NAMES[weekday(evn.s)])}</small></span><span class="grow">${ICON[evn.kind]} ${e(evn.t)}</span></li>`);
         li.addEventListener('click', () => openEvent(app, evn, rerender));
-        all.appendChild(li);
-      }
+        return li;
+      });
     });
     box.appendChild(sec);
   }
